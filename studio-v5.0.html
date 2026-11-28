@@ -4172,7 +4172,22 @@ updateViewportExtras();
 renderer.render(scene,camera);
 });
 
-$('load').click();
+// Manual-first workspace: no automatic human download or preset playback at startup.
+const retiredPresetPanels=new Set(["Character Preset","Body Dimensions","Body & Face Sculpting","Skin Studio","Body Anatomy Customization","V4.10 Full Body Animation","V5.1 Motion Presets","Standing Pose & Body Stance","Studio Testing Center"]);
+const retiredStyle=document.createElement("style");
+retiredStyle.textContent="[data-ks-retired-preset]{display:none!important}";
+document.head.append(retiredStyle);
+for(const panel of document.querySelectorAll("aside details")){
+ const title=panel.querySelector(":scope > summary")?.textContent.trim();
+ if(retiredPresetPanels.has(title))panel.dataset.ksRetiredPreset="";
+}
+$("load").dataset.ksRetiredPreset="";
+$("status").textContent="Manual workspace ready. Create a mesh or import an asset.";
+for(const option of Array.from(seqActions.options))if(option.value!=="Recorded BVH")option.remove();
+seqPanel.querySelector("summary").textContent="Manual Pose Sequencer / Imported Motion";
+for(const select of anatomyPanel.querySelectorAll("select"))if(select.options[0]?.textContent==="Select Hand Gesture")select.dataset.ksRetiredPreset="";
+for(const label of anatomyPanel.querySelectorAll("label"))if(/Fist Control|Weapon Grip/.test(label.textContent))label.dataset.ksRetiredPreset="";
+
 </script>
 
 <script>
