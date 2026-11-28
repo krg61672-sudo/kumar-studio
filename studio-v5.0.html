@@ -2213,38 +2213,6 @@ label+' Advanced Hand Studio';
 
 anatomyPanel.appendChild(handHeading);
 
-const preset=document.createElement('select');
-
-preset.style.width='100%';
-
-const placeholder=document.createElement('option');
-
-placeholder.textContent='Select Hand Gesture';
-
-placeholder.value='';
-
-preset.appendChild(placeholder);
-
-for(const name of Object.keys(gestures)){
-
-const option=document.createElement('option');
-
-option.value=name;
-
-option.textContent=name;
-
-preset.appendChild(option);
-
-}
-
-preset.onchange=()=>{
-
-setGesture(side,preset.value);
-
-};
-
-anatomyPanel.appendChild(preset);
-
 for(let i=0;i<5;i++){
 
 handSlider(
@@ -2273,48 +2241,6 @@ handState[side].opposition=v;
 
 });
 
-handSlider(
-side,label+' Fist Control',
-0,100,v=>{
-
-const s=handState[side];
-
-
-s.mode='fist';
-
-s.curl=[v*0.70,v,v,v,v];
-
-
-s.opposition=v*0.85;
-
-showHandValues(side);
-
-});
-
-handSlider(
-side,label+' Weapon Grip',
-0,100,v=>{
-
-
-const s=handState[side];
-
-s.mode='normal';
-
-s.curl=[
-v*0.50,
-
-v*0.65,
-v*0.75,
-v*0.80,
-v*0.85
-];
-
-s.opposition=v*0.65;
-
-showHandValues(side);
-
-});
-
 const resetHand=document.createElement('button');
 
 resetHand.textContent='Reset '+label+' Hand';
@@ -2331,7 +2257,7 @@ c.output.textContent='0%';
 
 }
 
-preset.value='';
+
 
 };
 
@@ -2583,635 +2509,6 @@ anatomyPanel.appendChild(reset);
 
 
 
-const combatPanel=document.createElement("details");
-
-combatPanel.open=true;
-
-combatPanel.innerHTML=
-'<summary>V4.10 Full Body Animation</summary>';
-
-anatomyPanel.parentElement.appendChild(combatPanel);
-
-function ui410(tag,text,parent=combatPanel){
-
-const el=document.createElement(tag);
-
-if(text)el.textContent=text;
-
-el.style.margin="5px 0";
-
-parent.appendChild(el);
-
-return el;
-
-}
-
-const status410=ui410(
-"p","Build the character rig first."
-);
-
-const boneSelect410=ui410("select");
-
-boneSelect410.style.width="100%";
-
-function range410(label,min,max,value){
-
-const row=ui410("div");
-
-const caption=ui410("label",label,row);
-
-const slider=ui410("input","",row);
-
-slider.type="range";
-slider.min=min;
-slider.max=max;
-slider.value=value;
-slider.style.width="100%";
-
-const output=ui410("span",String(value),row);
-
-slider.addEventListener("input",()=>{
-output.textContent=slider.value;
-});
-
-return {slider,output};
-
-}
-
-const axes410={};
-
-for(const axis of ["x","y","z"]){
-
-axes410[axis]=range410(
-"Joint "+axis.toUpperCase(),
--180,180,0
-);
-
-axes410[axis].slider.oninput=()=>{
-
-if(!posed)return;
-
-stop410();
-
-const bone=getBone(boneSelect410.value);
-
-if(!bone)return;
-
-bone.rotation[axis]=
-THREE.MathUtils.degToRad(
-Number(axes410[axis].slider.value)
-);
-
-posed.updateMatrixWorld(true);
-
-syncJoint();
-
-};
-
-}
-
-function sync410(){
-
-const bone=getBone(boneSelect410.value);
-
-if(!bone)return;
-
-for(const axis of ["x","y","z"]){
-
-const value=Math.round(
-THREE.MathUtils.radToDeg(
-bone.rotation[axis]
-)
-);
-
-axes410[axis].slider.value=value;
-
-axes410[axis].output.textContent=value+"°";
-
-}
-
-}
-
-boneSelect410.onchange=sync410;
-
-function populate410(){
-
-boneSelect410.innerHTML="";
-
-for(const bone of bones){
-
-const option=document.createElement("option");
-
-option.value=bone.name;
-
-option.textContent=bone.name;
-
-boneSelect410.appendChild(option);
-
-}
-
-sync410();
-
-status410.textContent=
-bones.length+" individual bones available";
-
-}
-
-const build410=$("buildRig").onclick;
-
-$("buildRig").onclick=async()=>{
-
-stop410();
-
-await build410();
-
-if(posed)populate410();
-
-};
-
-const reset410=ui410(
-"button","Reset Selected Joint"
-);
-
-reset410.onclick=()=>{
-
-stop410();
-
-const bone=getBone(boneSelect410.value);
-
-if(!bone)return;
-
-bone.quaternion.identity();
-
-posed.updateMatrixWorld(true);
-
-sync410();
-
-syncJoint();
-
-};
-
-ui410("h3","Automatic Straight Punch");
-
-const side410=ui410("select");
-
-for(const side of ["R","L"]){
-
-const option=document.createElement("option");
-
-option.value=side;
-
-option.textContent=
-side==="R"?"Right Punch":"Left Punch";
-
-side410.appendChild(option);
-
-}
-
-const speed410=range410(
-"Speed %",25,200,100
-);
-
-const power410=range410(
-"Power %",0,100,80
-);
-
-const reach410=range410(
-"Reach %",20,100,85
-);
-
-const angle410=range410(
-"Direction", -90,90,0
-);
-
-const timeline410=range410(
-"Animation Timeline",0,100,0
-);
-
-let animation410=0;
-
-let snapshot410=null;
-
-let character410=null;
-
-function stop410(){
-
-if(animation410)
-cancelAnimationFrame(animation410);
-
-animation410=0;
-
-}
-
-function capture410(){
-
-if(!posed)return false;
-
-if(restRig!==posed)
-captureAnatomy();
-
-snapshot410=new Map();
-
-for(const bone of bones){
-
-snapshot410.set(
-bone.name,
-bone.quaternion.clone()
-);
-
-}
-
-character410=posed;
-
-return true;
-
-}
-
-function restore410(){
-
-if(!snapshot410||character410!==posed)
-return false;
-
-for(const bone of bones){
-
-const q=snapshot410.get(bone.name);
-
-if(q)bone.quaternion.copy(q);
-
-}
-
-posed.updateMatrixWorld(true);
-
-return true;
-
-}
-
-function aim410(bone,next,target,strength){
-
-if(!bone||!next||!bone.parent)return;
-
-aimCurrent(bone.name,next.name,target,strength);
-return;
-const original=direction(
-bone.name,next.name
-);
-
-if(!original)return;
-
-const parentQ=bone.parent
-.getWorldQuaternion(
-new THREE.Quaternion()
-).invert();
-
-const localTarget=target.clone()
-.applyQuaternion(parentQ)
-.normalize();
-
-const rotation=new THREE.Quaternion()
-.setFromUnitVectors(
-original.normalize(),
-localTarget
-);
-
-const baseQ=snapshot410.get(bone.name);
-
-if(baseQ){
-
-bone.quaternion.copy(baseQ)
-.slerp(rotation,strength);
-
-}
-
-posed.updateMatrixWorld(true);
-
-}
-
-function punch410(progress){
- if(!posed||!restore410())return;
- const side=side410.value,other=side==="L"?"R":"L",upper=getBone("upperarm01."+side),lower=getBone("lowerarm01."+side),wrist=getBone("wrist."+side);
- if(!upper||!lower||!wrist)return;
- const smooth=(a,b)=>THREE.MathUtils.smoothstep(progress,a,b);
- const guard=smooth(0,.16)*(1-smooth(.84,1)),strike=smooth(.22,.46)*(1-smooth(.49,.76)),wind=smooth(.10,.22)*(1-smooth(.22,.40));
- const power=Number(power410.slider.value)/100,reach=THREE.MathUtils.clamp(Number(reach410.slider.value)/100,0,1);
- const up=new THREE.Vector3(0,1,0),f=forward().clone().applyAxisAngle(up,THREE.MathUtils.degToRad(Number(angle410.slider.value)));
- const outward=captureWorld(upper).sub(captureWorld(getBone("upperarm01."+other)));outward.y=0;outward.normalize();
- const sign=Math.sign(up.dot(outward.clone().cross(f)))||1;
- const rotate=(name,axis,deg)=>{const b=getBone(name);if(!b)return;captureOrient(b,new THREE.Quaternion().setFromAxisAngle(axis,THREE.MathUtils.degToRad(deg)).multiply(b.getWorldQuaternion(new THREE.Quaternion())));};
- const feet=["L","R"].map(s=>{const b=getBone("foot."+s);return b?captureWorld(b):null;});
- rotate("pelvis",up,sign*(22*strike-12*wind)*power);
- for(const j of spineChain())rotate(j.name,up,sign*(20*strike-8*wind)*power/Math.max(1,spineChain().length));
- rotate("head",up,-sign*12*strike*power);
- const solve=(s,goal)=>{const h=getBone("upperarm01."+s),k=getBone("lowerarm01."+s),w=getBone("wrist."+s);if(!h||!k||!w)return;
- const H=captureWorld(h),K=captureWorld(k),W=captureWorld(w),a=H.distanceTo(K),b=K.distanceTo(W),dvec=goal.clone().sub(H);if(Math.min(a,b,dvec.length())<1e-5)return;
- const d=THREE.MathUtils.clamp(dvec.length(),Math.abs(a-b)+.001,(a+b)*.985),dir=dvec.normalize();
- const pole=up.clone().negate().addScaledVector(dir,up.dot(dir));if(pole.lengthSq()<1e-8)pole.copy(outward);pole.normalize();
- const along=(a*a-b*b+d*d)/(2*d),height=Math.sqrt(Math.max(0,a*a-along*along));
- const elbow=H.clone().addScaledVector(dir,along).addScaledVector(pole,height),hand=H.clone().addScaledVector(dir,d);
- aimCurrent(h.name,k.name,elbow.sub(H));aimCurrent(k.name,w.name,hand.sub(captureWorld(k)));
- };
- for(const s of [side,other]){const h=getBone("upperarm01."+s),k=getBone("lowerarm01."+s),w=getBone("wrist."+s);if(!h||!k||!w)continue;
- const H=captureWorld(h),W=captureWorld(w),length=H.distanceTo(captureWorld(k))+captureWorld(k).distanceTo(W);
- const g=H.clone().addScaledVector(f,length*.34).addScaledVector(up,length*.12).addScaledVector(outward,s===side?-length*.12:length*.12);
- if(s===side){g.addScaledVector(f,-length*.13*wind);const hit=H.clone().addScaledVector(f,length*(.70+.27*reach)).addScaledVector(up,-length*.04).addScaledVector(outward,-length*.08);g.lerp(hit,strike);}
- solve(s,W.clone().lerp(g,guard));
- if(guard>0){const saved=handState[s],adjust=jointAdjust[s];try{handState[s]={...saved,mode:"fist",curl:[70,100,100,100,100].map(v=>v*guard),spread:0,opposition:85*guard};jointAdjust[s]=Array.from({length:5},()=>[0,0,0]);applyHand(s);}finally{handState[s]=saved;jointAdjust[s]=adjust;}}
- }
- for(const [i,s] of ["L","R"].entries())if(feet[i])captureLegIK(s,feet[i]);
- if(progress===0||progress===1)restore410();
- sync410();syncJoint();
-}
-const play410=ui410(
-"button","Play Straight Punch"
-);
-
-play410.onclick=()=>{
-
-stop410();
-
-if(!capture410()){
-
-status410.textContent=
-"Build rig before animation";
-
-return;
-
-}
-
-const duration=1450/
-(Number(speed410.slider.value)/100);
-
-const startTime=performance.now();
-
-function frame(now){
-
-if(!posed||character410!==posed){
-
-stop410();
-
-return;
-
-}
-
-const t=Math.min(
-1,(now-startTime)/duration
-);
-
-punch410(t);
-
-timeline410.slider.value=
-Math.round(t*100);
-
-timeline410.output.textContent=
-Math.round(t*100)+"%";
-
-if(t<1){
-
-animation410=
-requestAnimationFrame(frame);
-
-}else{
-
-animation410=0;
-
-status410.textContent=
-"Punch complete";
-
-}
-
-}
-
-status410.textContent="Playing punch";
-
-animation410=
-requestAnimationFrame(frame);
-
-};
-
-timeline410.slider.oninput=()=>{
-
-stop410();
-
-if(!posed)return;
-
-if(!snapshot410||character410!==posed){
-
-if(!capture410())return;
-
-}
-
-punch410(
-Number(timeline410.slider.value)/100
-);
-
-};
-
-const pause410=ui410(
-"button","Pause / Edit Current Pose"
-);
-
-pause410.onclick=()=>{
-
-stop410();
-
-sync410();
-
-status410.textContent=
-"Paused - manual editing available";
-
-};
-
-const basePose410=ui410(
-"button","Capture Current Base Pose"
-);
-
-basePose410.onclick=()=>{
-
-stop410();
-
-if(capture410()){
-
-status410.textContent=
-"Current pose captured";
-
-}
-
-};
-
-const restoreButton410=ui410(
-"button","Restore Base Pose"
-);
-
-restoreButton410.onclick=()=>{
-
-stop410();
-
-restore410();
-
-sync410();
-
-syncJoint();
-
-};
-
-const previousReset410=$("resetPose").onclick;
-
-$("resetPose").onclick=()=>{
-
-stop410();
-
-snapshot410=null;
-
-previousReset410();
-
-sync410();
-
-};
-
-
-// Guided visual regression tests: use the same inputs on both hands.
-const testPanel=document.createElement('details');
-testPanel.open=true;
-testPanel.innerHTML='<summary>Studio Testing Center</summary><select id="testMode"><option value="full">Full Studio Test</option><option value="quick">Quick Test</option><option value="hand">Hand Tests</option><option value="body">Body Tests</option><option value="animation">Animation Tests</option></select><button type="button" id="runHandTests">Run Selected Tests</button><p id="handTestStatus">Build skeleton, then start tests.</p><button type="button" id="handTestLeft">View Left Hand</button><button type="button" id="handTestRight">View Right Hand</button><button type="button" id="handTestPass" disabled>PASS</button><button type="button" id="handTestFail" disabled>FAIL</button><button type="button" id="handTestStop">Stop / Restore Pose</button><pre id="handTestReport" style="white-space:pre-wrap"></pre>';
-document.querySelector('aside').prepend(testPanel);
-const handTests=[
- ...['Thumb','Index','Middle','Ring','Little'].map((name,i)=>({name:name+' curl 100%',values:Array.from({length:7},(_,j)=>i===j?100:0)})),
- ...['Closed Fist','Sword Grip','Spear Grip','Staff Grip','Bow Grip','Open Hand'].map(name=>({name,gesture:name})),
- {name:'Finger Spread 100%',values:[0,0,0,0,0,100,0]}
-];
-const bodyTests=[];
-for(const side of ["L","R"])for(const [label,bone,axis,angle] of [["Shoulder","upperarm01","z",35],["Elbow","lowerarm01","x",45],["Forearm","lowerarm02","y",45],["Wrist","wrist","x",30],["Hip","upperleg01","x",30],["Knee","lowerleg01","x",45],["Ankle","foot","x",20],["Toe","toe2-1","x",20]])bodyTests.push({name:side+" "+label,bone:bone+"."+side,axis,angle});
-for(const [name,bone,axis,angle] of [["Head turn","head","y",30],["Neck tilt","neck01","z",20],["Spine twist","spine05","y",90],["Spine bend","spine05","x",45],["Spine side bend","spine05","z",30]])bodyTests.push({name,bone,axis,angle});
-bodyTests.push({name:"Character translation",move:true},{name:"Skeleton overlay",overlay:true},{name:"Mesh finite vertex check",mesh:true});
-const animationTests=[{name:"Straight punch midpoint",punch:true}];
-let activeTests=handTests;
-let testIndex=-1,testResults=[],testSnapshot=null;
-function handTestView(side){
- if(!posed||!testSnapshot||testSnapshot.rig!==posed)return;
- posed.updateMatrixWorld(true);
- const b=getBone('wrist.'+side), m=getBone(fingerName(side,3,1));
- if(!b||!m)return;
- const p=b.getWorldPosition(new THREE.Vector3()).lerp(m.getWorldPosition(new THREE.Vector3()),.65);
- const distance=Math.max(.25,b.getWorldPosition(new THREE.Vector3()).distanceTo(m.getWorldPosition(new THREE.Vector3()))*4);
- controls.target.copy(p);
- camera.position.copy(p).add(new THREE.Vector3(distance*.35,distance*.25,distance));
- controls.update();
-}
-function finishHandTests(){
- const s=testSnapshot;
- if(s&&s.rig===posed){
-  stop410();snapshot410=s.animationSnapshot;character410=s.animationCharacter;
-  bones.forEach((b,i)=>b.position.copy(s.positions[i]));
-  ["moveX","moveY","moveZ"].forEach((id,i)=>$(id).value=s.movement[i]);
-  if(rigHelper)rigHelper.visible=s.overlay;
-  $("joint").value=s.joint;
-  for(const side of ['L','R']){
-   handState[side]=s.states[side];
-   jointAdjust[side]=s.joints[side];
-   showHandValues(side);
-   for(const item of jointInputs[side]){
-    const v=jointAdjust[side][item.f-1][item.j-1];
-    item.input.value=v;item.output.textContent=v+'°';
-   }
-  }
-  bones.forEach((b,i)=>b.quaternion.copy(s.rotations[i]));
-  posed.updateMatrixWorld(true);syncJoint();
- }
- if(s){camera.position.copy(s.camera);controls.target.copy(s.target);controls.update();}
- testSnapshot=null;testIndex=-1;
- $('handTestPass').disabled=$('handTestFail').disabled=true;
-}
-function showHandTest(){
- if(!testSnapshot||testSnapshot.rig!==posed){finishHandTests();$('handTestStatus').textContent='Skeleton changed. Restart tests.';return;}
- if(testIndex>=activeTests.length){finishHandTests();$('handTestStatus').textContent='Completed: '+testResults.filter(x=>x.endsWith(': PASS')).length+'/'+activeTests.length+' PASS. Original pose restored.';return;}
- const t=activeTests[testIndex];
- bones.forEach((b,i)=>{b.quaternion.identity();b.position.copy(testSnapshot.positions[i]);});
- if(rigHelper)rigHelper.visible=testSnapshot.overlay;
- ["moveX","moveY","moveZ"].forEach(id=>$(id).value=0);moveCharacter();
- for(const side of ["L","R"])setGesture(side,"Open Hand");
- camera.position.copy(testSnapshot.camera);controls.target.copy(testSnapshot.target);controls.update();
- if(t.bone||t.move||t.overlay||t.mesh||t.punch){
-  let note="Inspect movement and deformation";
-  if(t.bone){const b=getBone(t.bone);if(!b){recordHandTest("SKIP (bone unavailable)");return;} $("joint").value=String(bones.indexOf(b)); if(selectedBone()===b){for(const axis of ["x","y","z"])$("r"+axis).value=axis===t.axis?t.angle:0;rotateJoint();}else{recordHandTest("SKIP (joint selector unavailable)");return;}}
-  if(t.move){$("moveX").value=0.2;moveCharacter();}
-  if(t.overlay&&rigHelper)rigHelper.visible=true;
-  if(t.punch){capture410();punch410(.5);note="Inspect punch midpoint";}
-  posed.updateMatrixWorld(true);
-  if(t.mesh){posed.skeleton.update();const v=new THREE.Vector3();let bad=0;for(let i=0;i<posed.geometry.attributes.position.count;i++){posed.getVertexPosition(i,v);if(![v.x,v.y,v.z].every(Number.isFinite))bad++;}recordHandTest(bad?"FAIL":"PASS");return;}
-  $("handTestStatus").textContent=(testIndex+1)+"/"+activeTests.length+" — "+t.name+" — "+note;return;
- }
- for(const side of ['L','R']){
-  if(t.gesture)setGesture(side,t.gesture);
-  else{
-   clearJointAdjust(side);
-   Object.assign(handState[side],{mode:'normal',curl:t.values.slice(0,5),spread:t.values[5],opposition:t.values[6]});
-   showHandValues(side);applyHand(side);
-  }
- }
- $('handTestStatus').textContent=(testIndex+1)+'/'+activeTests.length+' — '+t.name+' (compare both hands)';
- handTestView('L');
-}
-$('runHandTests').onclick=async()=>{
- if(testSnapshot)finishHandTests();
- if(!posed)await $('buildRig').onclick();
- if(!posed||restRig!==posed){$('handTestStatus').textContent='Skeleton unavailable';return;}
- stop410();
- const mode=$("testMode").value;activeTests=mode==="hand"?handTests:mode==="body"?bodyTests:mode==="animation"?animationTests:mode==="quick"?[handTests[5],handTests[6],...bodyTests.filter(t=>t.name==="Spine twist"||t.name==="L Elbow"||t.mesh),...animationTests]:[...handTests,...bodyTests,...animationTests];
- testSnapshot={rig:posed,states:JSON.parse(JSON.stringify(handState)),joints:JSON.parse(JSON.stringify(jointAdjust)),rotations:bones.map(b=>b.quaternion.clone()),positions:bones.map(b=>b.position.clone()),movement:["moveX","moveY","moveZ"].map(id=>$(id).value),overlay:rigHelper?.visible,joint:$("joint").value,animationSnapshot:snapshot410,animationCharacter:character410,camera:camera.position.clone(),target:controls.target.clone()};
- testResults=[];testIndex=0;$('handTestReport').textContent='';
- $('handTestPass').disabled=$('handTestFail').disabled=false;
- showHandTest();
-};
-function recordHandTest(result){
- if(testIndex<0||!testSnapshot||testSnapshot.rig!==posed)return;
- testResults.push(activeTests[testIndex].name+': '+result);
- $('handTestReport').textContent=testResults.join('\n');
- testIndex++;showHandTest();
-}
-$('handTestPass').onclick=()=>recordHandTest('PASS');
-$('handTestFail').onclick=()=>recordHandTest('FAIL');
-$('handTestLeft').onclick=()=>handTestView('L');
-$('handTestRight').onclick=()=>handTestView('R');
-$('handTestStop').onclick=()=>{finishHandTests();$('handTestStatus').textContent='Stopped; original pose restored if skeleton unchanged.';};
-
-
-const stancePanel=document.createElement("details");
-stancePanel.open=true;
-stancePanel.innerHTML='<summary>Standing Pose & Body Stance</summary><button id="stanceNatural">Natural Standing</button><button id="stanceA">Restore A-Pose</button><label>Arm lowering <input id="stanceArms" type="range" min="0" max="100" value="0"></label><label>Leg closing <input id="stanceLegs" type="range" min="0" max="100" value="0"></label><p id="stanceStatus">Build skeleton first.</p>';
-document.querySelector("aside").prepend(stancePanel);
-let stanceRig=null,stanceBase=null;
-function applyStance(){
- if(!posed||restRig!==posed){$("stanceStatus").textContent="Build skeleton first.";return;}
- stop410();if(testSnapshot)finishHandTests();
- if(stanceRig!==posed){stanceRig=posed;stanceBase=new Map();for(const side of ["L","R"]){const b=getBone("upperleg01."+side);if(b)stanceBase.set(b.name,b.quaternion.clone());}}
- const down=new THREE.Vector3(0,-1,0);
- for(const side of ["L","R"])for(const [part,next,id] of [["upperarm01","lowerarm01","stanceArms"],["upperleg01","lowerleg01","stanceLegs"]]){
- const b=getBone(part+"."+side),n=getBone(next+"."+side);if(!b||!n||!b.parent)continue;
- if(part==="upperarm01")b.quaternion.identity();
- else b.quaternion.copy(stanceBase.get(b.name));
- posed.updateMatrixWorld(true);
- const d=n.getWorldPosition(new THREE.Vector3()).sub(b.getWorldPosition(new THREE.Vector3())).normalize();
- const parentInverse=b.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
- const amount=Number($(id).value)/100;
- const neutral=part==="upperarm01"?shoulderTarget(side,0):down;
- const target=d.clone().lerp(neutral,amount).normalize();
- const q=new THREE.Quaternion().setFromUnitVectors(d.applyQuaternion(parentInverse),target.applyQuaternion(parentInverse));
- b.quaternion.premultiply(q);posed.updateMatrixWorld(true);
- }
- const armAmount=Number($("stanceArms").value)/100;
- for(const side of ["L","R"]){
-  const forearm=getBone("lowerarm01."+side);
-  if(!forearm)continue;
-  elbowAngle(side,0);
-  forearm.quaternion.slerp(new THREE.Quaternion(),1-armAmount);
- }
- posed.updateMatrixWorld(true);
- syncJoint();$("stanceStatus").textContent="Stance applied; individual joints remain editable.";
-}
-$("stanceArms").oninput=$("stanceLegs").oninput=applyStance;
-$("stanceNatural").onclick=()=>{$("stanceArms").value=100;$("stanceLegs").value=85;applyStance();};
-$("stanceA").onclick=()=>{$("stanceArms").value=0;$("stanceLegs").value=0;applyStance();};
-
-
 // Optional reference environment, independent of character skeleton.
 const trainingStage=new THREE.Group();scene.add(trainingStage);
 const stageFloor=new THREE.Mesh(new THREE.PlaneGeometry(24,24),new THREE.MeshStandardMaterial({color:0x626c70,roughness:1}));stageFloor.rotation.x=-Math.PI/2;stageFloor.position.y=-.012;trainingStage.add(stageFloor);
@@ -3282,7 +2579,7 @@ document.querySelector("aside").prepend(mocapPanel);
 let captureData=null,captureBase=null,captureRAF=0,captureTime=0;
 function captureStop(){if(captureRAF)cancelAnimationFrame(captureRAF);captureRAF=0;}
 function captureRestore(){captureStop();if(captureBase&&captureBase.rig===posed){bones.forEach((b,i)=>{b.quaternion.copy(captureBase.q[i]);b.position.copy(captureBase.p[i]);});posed.updateMatrixWorld(true);syncJoint();}captureBase=null;captureTime=0;if(captureData){captureData.anchors=null;captureData.lastTime=null;}$("bvhTime").value=0;}
-function captureInit(){if(!posed||restRig!==posed||!captureData)return false;stop410();if(testSnapshot)finishHandTests();if(!captureBase||captureBase.rig!==posed){captureBase={rig:posed,q:bones.map(b=>b.quaternion.clone()),p:bones.map(b=>b.position.clone())};}return true;}
+function captureInit(){if(!posed||restRig!==posed||!captureData)return false;if(!captureBase||captureBase.rig!==posed){captureBase={rig:posed,q:bones.map(b=>b.quaternion.clone()),p:bones.map(b=>b.position.clone())};}return true;}
 const normMotionName=n=>n.toLowerCase().replace(/[^a-z0-9]/g,"");
 function captureWorld(b){return b.getWorldPosition(new THREE.Vector3());}
 function captureTranslate(b,v){if(b.parent){b.parent.updateWorldMatrix(true,false);const origin=b.parent.worldToLocal(new THREE.Vector3());v=b.parent.worldToLocal(v.clone()).sub(origin);}b.position.add(v);posed.updateMatrixWorld(true);}
@@ -3352,7 +2649,7 @@ $("bvhDemo").textContent="Load & Play Recorded Dance (Test)";
 $("bvhPlay").onclick=()=>{captureStop();if(!captureInit()){$("bvhStatus").textContent="Build skeleton and load a recording first.";return;}if(captureTime>=captureData.clip.duration)captureTime=0;let last=performance.now();function tick(now){if(!captureBase||captureBase.rig!==posed){captureStop();return;}captureTime=Math.min(captureData.clip.duration,captureTime+(now-last)/1000);last=now;capturePose(captureTime);$("bvhTime").value=Math.round(1000*captureTime/captureData.clip.duration);if(captureTime<captureData.clip.duration)captureRAF=requestAnimationFrame(tick);else captureRAF=0;}captureRAF=requestAnimationFrame(tick);};
 $("bvhPause").onclick=captureStop;$("bvhRestore").onclick=captureRestore;
 $("bvhTime").oninput=()=>{captureStop();if(captureInit()){captureTime=Number($("bvhTime").value)/1000*captureData.clip.duration;capturePose(captureTime);}};
-for(const id of ["resetPose","runHandTests","stanceNatural","stanceA"]){const old=$(id).onclick;$(id).onclick=()=>{captureRestore();return old?.();};}
+for(const id of ["resetPose"]){const old=$(id).onclick;$(id).onclick=()=>{captureRestore();return old?.();};}
 
 const seqPanel=document.createElement("details");seqPanel.open=true;
 seqPanel.innerHTML='<summary>Action Sequencer / Pose Library</summary><label>Action <select id="seqAction"></select></label><label>Duration (seconds) <input id="seqDuration" type="number" min=".25" max="60" step=".25" value="2"></label><button id="seqAdd">Add action</button><button id="seqSavePose">Capture current pose</button><div id="seqRows"></div><button id="seqPlay">Play sequence</button><button id="seqStop">Stop & restore</button><label>Timeline <input id="seqTime" type="range" min="0" max="1000" value="0"></label><p id="seqStatus">Experimental sequencing; existing motion quality is unchanged.</p>';
@@ -3365,7 +2662,7 @@ function seqStop(){if(seqRAF)cancelAnimationFrame(seqRAF);seqRAF=0;if(seqBase&&s
 function seqRender(){const list=$("seqRows");list.replaceChildren();seqItems.forEach((item,i)=>{const row=document.createElement("div");const label=document.createElement("span");label.textContent=(i+1)+". "+item.name+" — "+item.duration+"s ";row.append(label);for(const [title,delta] of [["↑",-1],["↓",1],["Remove",0]]){const b=document.createElement("button");b.textContent=title;b.disabled=delta!==0&&(i+delta<0||i+delta>=seqItems.length);b.onclick=()=>{seqStop();if(delta===0)seqItems.splice(i,1);else [seqItems[i],seqItems[i+delta]]=[seqItems[i+delta],seqItems[i]];seqRender();};row.append(b);}list.append(row);});}
 $("seqAdd").onclick=()=>{seqStop();const duration=Number($("seqDuration").value);if(!Number.isFinite(duration)||duration<.25||duration>60)return;seqItems.push({name:seqActions.value,duration});seqRender();};
 $("seqSavePose").onclick=()=>{if(!posed||restRig!==posed)return;const name="Custom pose "+(++seqSerial);seqPoses.set(name,seqSnapshot());const o=document.createElement("option");o.value=o.textContent=name;seqActions.append(o);seqActions.value=name;$("seqStatus").textContent=name+" captured for this rig.";};
-function seqPrepare(){if(!posed||restRig!==posed||!seqItems.length)return false;if(seqBase&&seqBase.rig===posed)return true;captureRestore();stop410();if(testSnapshot)finishHandTests();seqBase=seqSnapshot();return true;}
+function seqPrepare(){if(!posed||restRig!==posed||!seqItems.length)return false;if(seqBase&&seqBase.rig===posed)return true;captureRestore();seqBase=seqSnapshot();return true;}
 function seqSample(item,t,base){seqApply(base);if(item.name==="Stand")return seqSnapshot();if(seqPoses.has(item.name)){const p=seqPoses.get(item.name);if(p.rig===posed){const rootPos=bones[0].position.clone();seqApply(p);bones[0].position.copy(rootPos);posed.updateMatrixWorld(true);}return seqSnapshot();}
 if(item.name==="Recorded BVH"){if(!captureData)return seqSnapshot();captureBase=base;captureData.anchors=null;capturePose(t*captureData.clip.duration);captureBase=null;return seqSnapshot();}
 return seqSnapshot();}
@@ -3376,7 +2673,7 @@ function seqPose(seconds){if(!seqBase||seqBase.rig!==posed)return;let base=seqBa
 const seqTotal=()=>seqItems.reduce((n,x)=>n+x.duration,0);
 $("seqPlay").onclick=()=>{if(seqRAF)cancelAnimationFrame(seqRAF);if(!seqPrepare()){$("seqStatus").textContent="Build skeleton and add actions first.";return;}const start=performance.now(),total=seqTotal();function frame(now){if(!seqBase||seqBase.rig!==posed){seqStop();return;}const t=Math.min(total,(now-start)/1000);seqPose(t);$("seqTime").value=Math.round(t/total*1000);if(t<total)seqRAF=requestAnimationFrame(frame);else seqRAF=0;}seqRAF=requestAnimationFrame(frame);};
 $("seqStop").onclick=seqStop;$("seqTime").oninput=()=>{if(seqRAF)cancelAnimationFrame(seqRAF);seqRAF=0;if(seqPrepare())seqPose(Number($("seqTime").value)/1000*seqTotal());};
-for(const id of ["bvhPlay","resetPose","runHandTests","stanceNatural","stanceA"]){const old=$(id).onclick;$(id).onclick=()=>{if(seqBase)seqStop();return old?.();};}
+for(const id of ["bvhPlay","resetPose"]){const old=$(id).onclick;$(id).onclick=()=>{if(seqBase)seqStop();return old?.();};}
 
 const blenderPanel=document.createElement("details");blenderPanel.open=true;
 blenderPanel.innerHTML='<summary>Blender Python Bridge</summary><button id="blenderExport">Export character rig (.glb)</button><label>Preview Blender output <input id="blenderImport" type="file" accept=".glb"></label><button id="blenderClear">Remove imported preview</button><p id="blenderStatus">Build skeleton before export. Blender processing is external.</p>';
@@ -3483,7 +2780,7 @@ window.KumarBlockingBridge={
  const q=frame.rotations[i],p=frame.positions[i];if(!Array.isArray(q)||q.length!==4||!Array.isArray(p)||p.length!==3||![...q,...p].every(Number.isFinite))continue;
  bone.quaternion.fromArray(q).normalize();bone.position.fromArray(p);changed++;}
  posed.updateMatrixWorld(true);syncJoint();return changed>0;},
- stopAnimations(){try{seqStop();}catch(e){}try{}catch(e){}try{captureRestore();}catch(e){}try{stop410();}catch(e){}}
+ stopAnimations(){try{seqStop();}catch(e){}try{captureRestore();}catch(e){}}
 };
 
 let shadowRig=null;
@@ -3830,7 +3127,7 @@ renderer.render(scene,camera);
 });
 
 // Manual-first workspace: no automatic human download or preset playback at startup.
-const retiredPresetPanels=new Set(["Character Preset","Body Dimensions","Body & Face Sculpting","Skin Studio","Body Anatomy Customization","V4.10 Full Body Animation","V5.1 Motion Presets","Standing Pose & Body Stance","Studio Testing Center"]);
+const retiredPresetPanels=new Set(["Character Preset","Body Dimensions","Body & Face Sculpting","Skin Studio","Body Anatomy Customization"]);
 const retiredStyle=document.createElement("style");
 retiredStyle.textContent="[data-ks-retired-preset]{display:none!important}";
 document.head.append(retiredStyle);
@@ -3842,8 +3139,6 @@ $("load").dataset.ksRetiredPreset="";
 $("status").textContent="Manual workspace ready. Create a mesh or import an asset.";
 for(const option of Array.from(seqActions.options))if(option.value!=="Recorded BVH")option.remove();
 seqPanel.querySelector("summary").textContent="Manual Pose Sequencer / Imported Motion";
-for(const select of anatomyPanel.querySelectorAll("select"))if(select.options[0]?.textContent==="Select Hand Gesture")select.dataset.ksRetiredPreset="";
-for(const label of anatomyPanel.querySelectorAll("label"))if(/Fist Control|Weapon Grip/.test(label.textContent))label.dataset.ksRetiredPreset="";
 
 </script>
 
