@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+project(KumarSubdivision LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+find_package(OpenSubdiv CONFIG REQUIRED)
+add_executable(subdivision_probe probe.cpp)
+target_link_libraries(subdivision_probe PRIVATE OpenSubdiv::osdCPU)
+enable_testing()
+add_test(NAME subdivision_probe COMMAND subdivision_probe)
