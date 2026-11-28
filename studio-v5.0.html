@@ -3174,339 +3174,6 @@ $('handTestRight').onclick=()=>handTestView('R');
 $('handTestStop').onclick=()=>{finishHandTests();$('handTestStatus').textContent='Stopped; original pose restored if skeleton unchanged.';};
 
 
-const locomotionPanel=document.createElement("details");
-locomotionPanel.open=true;
-locomotionPanel.innerHTML='<summary>V5.1 Motion Presets</summary><select id="motionPreset"><option>Walk</option><option>Royal Walk</option><option>Confident Walk</option><option>Stealth Walk</option><option>Tired Walk</option><option>Injured Walk</option><option>Slow Walk</option><option>Brisk Walk</option><option>March</option><option>Guard Patrol</option><option>Elderly Walk</option><option>Sneak Walk</option><option>Sad Walk</option><option>Angry Walk</option><option>Graceful Walk</option><option>Heavy Walk</option><option>Run</option><option>Jump</option><option>Flying Launch</option><option>Sit Down</option><option>Stand Up</option><option>Quiet Standing</option><option>Speaking Gesture</option><option>Listening</option><option>Restrained Anger</option></select><label>Speed <input id="motionSpeed" type="range" min="25" max="200" value="100"></label><label>Steps <select id="motionSteps"><option value="4">4 steps</option><option value="6">6 steps</option><option value="8">8 steps</option><option value="12">12 steps</option></select></label><label>Timeline <input id="motionTime" type="range" min="0" max="100" value="0"></label><button id="motionPlay">Play</button><button id="motionPause">Pause</button><button id="motionRestore">Restore Base Pose</button><p id="motionStatus">Build skeleton first.</p>';
-document.querySelector("aside").appendChild(locomotionPanel);
-let motionBase=null,motionFrame=0,motionProgress=0;
-function motionPause(){if(motionFrame)cancelAnimationFrame(motionFrame);motionFrame=0;}
-const actingDurations={"Quiet Standing":6400,"Speaking Gesture":4600,"Listening":5000,"Restrained Anger":4800};
-const singleMotions=new Set(["Jump","Flying Launch","Sit Down","Stand Up",...Object.keys(actingDurations)]);
-function motionRestore(){
- motionPause();
- if(motionBase&&motionBase.rig===posed){bones.forEach((b,i)=>{b.quaternion.copy(motionBase.q[i]);b.position.copy(motionBase.p[i]);});posed.updateMatrixWorld(true);syncJoint();}
- motionBase=null;motionProgress=0;$("motionTime").value=0;
-}
-function motionCapture(){
- if(captureBase)captureRestore();
- if(!posed||restRig!==posed)return false;
- if(testSnapshot)finishHandTests();
- stop410();
- if(!motionBase||motionBase.rig!==posed){
-  posed.updateMatrixWorld(true);
-  motionBase=motionWithFeet(seqSnapshot());
- }
- return true;
-}
-
-function motionWithFeet(snapshot){
- const feet={};
- for(const side of ["L","R"]){
-  const foot=getBone("foot."+side);
-  feet[side]={position:captureWorld(foot),orientation:foot.getWorldQuaternion(new THREE.Quaternion())};
- }
- return {...snapshot,feet};
-}
-
-function groundedWalk(t,steps,f,stride,bob){
- const progress=t*steps;
- const legLength=rest.get('upperleg01.L').distanceTo(rest.get('lowerleg01.L'))
-  +rest.get('lowerleg01.L').distanceTo(rest.get('foot.L'));
- const stepLength=legLength*Math.sin(THREE.MathUtils.degToRad(stride))*.78;
- const smooth=u=>u*u*(3-2*u);
- const start=smooth(Math.min(1,progress));
- const travel=(progress-.5*start)*stepLength;
- const lift=legLength*.09;
- const root=getBone('root');
- const lateral=new THREE.Vector3().crossVectors(new THREE.Vector3(0,1,0),f);
- captureTranslate(root,f.clone().multiplyScalar(travel)
-  .addScaledVector(lateral,-.021*Math.sin(Math.PI*progress))
-  .setY(-legLength*.052*start+bob*.55*Math.sin(Math.PI*progress)**2));
- for(const side of ['L','R']){
-  // A step is half a gait cycle. The first fifth is overlapping support.
-  const first=side==='L'?0:1;
-  const swingStart=.2;
-  const step=first+2*Math.max(0,Math.floor((progress-first)/2));
-  const u=THREE.MathUtils.clamp((progress-step-swingStart)/(1-swingStart),0,1);
-  const previous=step===first?0:step-1;
-  const lastRoll=step+1>steps;
-  const distance=THREE.MathUtils.lerp(previous,step+1,smooth(u))*stepLength;
-  const ankle=motionBase.feet[side].position.clone().addScaledVector(f,distance);
-  const supportPhase=progress-step;
-  const toes=rest.get('toe2-1.'+side).clone().sub(rest.get('foot.'+side)).dot(f);
-  const toePitch=step===0?.15:.25;
-  const heelPitch=step+1===steps?0:-.17;
-  let pitch=0;
-  const toePivot=f.clone().multiplyScalar(toes).setY(-rest.get('foot.'+side).y);
-  const heelPivot=f.clone().multiplyScalar(-toes*.38).setY(toePivot.y);
-  if(supportPhase>=0&&supportPhase<swingStart&&!lastRoll){
-   pitch=toePitch*smooth(supportPhase/swingStart);
-   ankle.add(toePivot.clone().sub(toePivot.clone().applyAxisAngle(lateral,pitch)));
-  }else if(u>0&&u<1){
-   pitch=THREE.MathUtils.lerp(toePitch,heelPitch,smooth(u));
-   const pivotOffset=(pivot,angle)=>pivot.clone().sub(pivot.clone().applyAxisAngle(lateral,angle));
-   ankle.add(pivotOffset(toePivot,toePitch).lerp(pivotOffset(heelPivot,heelPitch),smooth(u)));
-   ankle.y+=lift*Math.sin(Math.PI*u)**2;
-  }else if(supportPhase>=1){
-   pitch=heelPitch*(1-smooth(THREE.MathUtils.clamp((supportPhase-1)/.18,0,1)));
-   ankle.add(heelPivot.clone().sub(heelPivot.clone().applyAxisAngle(lateral,pitch)));
-  }
-  captureLegIK(side,ankle,f);
-  for(let toe=1;toe<=5;toe++){
-   const joint=getBone("toe"+toe+"-1."+side);
-   if(joint)joint.quaternion.identity();
-  }
-  captureOrient(getBone('foot.'+side),new THREE.Quaternion().setFromAxisAngle(lateral,pitch));
- }
-
-}
-
-function gaitLegLength(){
- const hip=rest.get('upperleg01.L'),knee=rest.get('lowerleg01.L'),foot=rest.get('foot.L');
- return hip.distanceTo(knee)+knee.distanceTo(foot);
-}
-
-function placeMotionFoot(side,goal,direction,pitch=0){
- captureLegIK(side,goal,direction);
- const axis=new THREE.Vector3(0,1,0).cross(direction).normalize();
- const q=motionBase.feet[side].orientation.clone();
- q.premultiply(new THREE.Quaternion().setFromAxisAngle(axis,pitch));
- captureOrient(getBone('foot.'+side),q);
- for(let toe=1;toe<=5;toe++){
-  getBone('toe'+toe+'-1.'+side)?.quaternion.identity();
- }
-}
-
-function plantedRun(t,steps,forwardDirection){
- const progress=t*steps, leg=gaitLegLength(), stepLength=leg*.69;
- const smooth=(a,b,x)=>THREE.MathUtils.smoothstep(x,a,b);
- const travel=x=>(x-.36*smooth(0,1,x)-.34*smooth(steps-1,steps,x))*stepLength;
- const stance=.72, phase=progress%1;
- const envelope=smooth(0,.8,progress)*(1-smooth(steps-.75,steps,progress));
- const flight=phase>stance?Math.sin(Math.PI*(phase-stance)/(1-stance)):0;
- const dip=phase<stance?Math.sin(Math.PI*phase/stance):0;
- const lateral=new THREE.Vector3(0,1,0).cross(forwardDirection);
- const offset=forwardDirection.clone().multiplyScalar(travel(progress))
-  .addScaledVector(lateral,-.017*Math.cos(Math.PI*progress)*envelope);
- offset.y=leg*(-.055*dip+.045*flight)*envelope;
- captureTranslate(getBone('root'),offset);
-
- for(const side of ['L','R']){
-  const first=side==='L'?0:1;
-  const step=first+2*Math.floor((progress-first)/2);
-  const plant=x=>x<=0?0:x>=steps?travel(steps):travel(x)+stepLength*.29;
-  const u=THREE.MathUtils.clamp((progress-step-stance)/(2-stance),0,1);
-  const moved=smooth(0,1,u);
-  const finish=smooth(steps-.57,steps,progress);
-  const advance=THREE.MathUtils.lerp(plant(step),plant(step+2),moved);
-  const goal=motionBase.feet[side].position.clone()
-   .addScaledVector(forwardDirection,THREE.MathUtils.lerp(advance,travel(steps),finish));
-  // Keep the supporting ankle in world space and raise only the swing foot.
-  goal.y+=leg*(.19*Math.sin(Math.PI*u)**2*(1-finish)*smooth(0,.45,progress)+.045*flight*envelope);
-  const pitch=Math.sin(Math.PI*u)*.26*(1-finish)*smooth(0,.45,progress);
-  placeMotionFoot(side,goal,forwardDirection,pitch);
- }
-}
-
-function groundedAction(mode,t,turn,forwardDirection){
- const leg=gaitLegLength(),jump=mode==='Jump';
- const smooth=(a,b,x)=>THREE.MathUtils.smoothstep(x,a,b);
- const u=mode==='Stand Up'?1-t:t;
- let lift=0, sink=0, travel=0, lean=0, arm=0, kneeTuck=0;
- if(jump){
-  const air=THREE.MathUtils.clamp((t-.40)/.38,0,1);
-  const compress=smooth(0,.25,t)*(1-smooth(.25,.40,t));
-  const absorb=smooth(.78,.86,t)*(1-smooth(.86,1,t));
-  lift=4*air*(1-air)*leg*.32;
-  sink=leg*(.16*compress+.14*absorb);
-  kneeTuck=leg*.07*Math.sin(Math.PI*air)**2;
-  lean=24*compress+20*absorb;
-  arm=-26*compress+54*smooth(.30,.48,t)*(1-smooth(.53,.82,t))+24*absorb;
- } else {
-  const seat=smooth(.12,1,u);
-  sink=leg*.43*seat;
-  travel=-leg*.30*seat+leg*.04*Math.sin(Math.PI*u)**2;
-  lean=9*seat+26*Math.sin(Math.PI*u)**2;
-  arm=28*Math.sin(Math.PI*u)**2+8*seat;
- }
- const offset=forwardDirection.clone().multiplyScalar(travel);
- offset.y=lift-sink;
- captureTranslate(getBone('root'),offset);
- const spine=spineChain();
- for(const joint of spine)turn(joint.name,lean/Math.max(1,spine.length));
- turn('neck01',-lean*.18);
- for(const side of ['L','R']){
-  shoulderAngle(side,arm);
-  elbowAngle(side,Math.abs(arm)*.38);
-  const foot=motionBase.feet[side].position.clone();
-  foot.y+=lift+kneeTuck;
-  placeMotionFoot(side,foot,forwardDirection,jump?kneeTuck/leg:0);
- }
-}
-
-function actingPose(mode,t,turn,f,up,across){
- const pulse=(start,peak,end)=>THREE.MathUtils.smoothstep(t,start,peak)*(1-THREE.MathUtils.smoothstep(t,peak,end));
- const envelope=THREE.MathUtils.smoothstep(t,0,.14)*(1-THREE.MathUtils.smoothstep(t,.8,1));
- if(!envelope)return;
- const breath=Math.sin(t*Math.PI*2*actingDurations[mode]/4000)*envelope;
- const weight=.014*pulse(.04,.46,.96);
- const listening=mode==="Listening";
- const speaking=mode==="Speaking Gesture";
- const angry=mode==="Restrained Anger"?pulse(.09,.52,.92):0;
- const glance=listening?pulse(.56,.67,.77):speaking?pulse(.14,.23,.33):0;
- const nod=listening?pulse(.30,.39,.46)+.48*pulse(.45,.51,.58):0;
- const gesture=speaking?pulse(.22,.40,.56)+.53*pulse(.54,.64,.75):0;
- captureTranslate(getBone('root'),across.clone().multiplyScalar(weight).addScaledVector(f,.012*angry).setY(-weight*.22));
- for(const side of ["L","R"]){
-  const foot=motionBase.feet[side],bone=getBone('foot.'+side);
-  captureLegIK(side,foot.position);
-  captureOrient(bone,foot.orientation);
- }
- turn("spine04",-.8*breath-1.7*angry);
- turn("spine05",-.5*breath);
- turn("neck01",-1.1*nod+.8*angry);
- turn("head",4.4*nod+2.8*angry);
- turn("head",7*glance-3*gesture,up);
- for(const side of ["L","R"])turn("eye."+side,-3.5*glance,up);
- if(speaking){
-  turn("upperarm01.R",-18*gesture);
-  turn("lowerarm01.R",-35*gesture);
-  turn("wrist.R",8*gesture,f);
-  const phrasing=pulse(.14,.28,.47)+.75*pulse(.50,.61,.78);
-  turn("jaw",phrasing*(2.4+1.8*Math.sin(t*Math.PI*24)**2));
- }
- if(angry){
-  turn("shoulder01.L",3*angry,up);
-  turn("shoulder01.R",-3*angry,up);
-  turn("lowerarm01.L",-7*angry);
-  turn("lowerarm01.R",-7*angry);
- }
-}
-
-function motionPose(t){
- if(!motionBase||motionBase.rig!==posed)return;
- bones.forEach((b,i)=>{b.quaternion.copy(motionBase.q[i]);b.position.copy(motionBase.p[i]);});
- const mode=$("motionPreset").value,run=mode==="Run",jump=mode==="Jump",flight=mode==="Flying Launch",sit=mode==="Sit Down"||mode==="Stand Up",single=jump||flight||sit;
- const styles={"Walk":[23,40,18,12,5,3,0,0.018],"Royal Walk":[19,32,10,8,3,2,-3,.012],"Confident Walk":[29,45,25,15,7,4,-2,.025],"Stealth Walk":[17,48,9,25,3,2,15,.008],"Tired Walk":[15,28,8,10,4,3,12,.012],"Injured Walk":[18,32,12,12,5,5,6,.016],"Run":[40,75,25,76,8,5,12,.045]};
- Object.assign(styles,{"Slow Walk":[15,30,12,10,4,3,1,.012],"Brisk Walk":[30,48,24,18,6,4,5,.023],"March":[30,55,35,12,3,2,0,.025],"Guard Patrol":[20,35,12,18,3,2,0,.012],"Elderly Walk":[12,24,8,15,3,4,15,.009],"Sneak Walk":[14,45,7,25,3,2,18,.007],"Sad Walk":[16,30,8,10,3,3,13,.012],"Angry Walk":[32,45,28,20,5,3,8,.027],"Graceful Walk":[22,36,13,10,6,5,-2,.014],"Heavy Walk":[24,42,15,15,4,5,7,.03]});
- const [stride,knee,arm,elbow,twist,sway,lean,bob]=styles[mode]||styles.Walk;
- const steps=Number($("motionSteps").value)||4;
- const phase=t*Math.PI*2*(single?1:steps/2);
- const f=forward().clone();f.y=0;if(f.lengthSq()<1e-8)f.set(0,0,1);f.normalize();
- const up=new THREE.Vector3(0,1,0),axis=new THREE.Vector3().crossVectors(up,f).normalize();
- function turn(name,degrees,worldAxis=axis){
- const b=getBone(name);if(!b||!b.parent)return;
- const localAxis=worldAxis.clone().applyQuaternion(b.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
- b.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(localAxis,THREE.MathUtils.degToRad(degrees)));
- posed.updateMatrixWorld(true);
- }
- posed.updateMatrixWorld(true);
- if(Object.hasOwn(actingDurations,mode)){
-  actingPose(mode,t,turn,f,up,axis);
-  syncJoint();
-  return;
- }
- if(jump||sit){
-  groundedAction(mode,t,turn,f);
-  posed.updateMatrixWorld(true);
-  syncJoint();
-  return;
- }
- const crouch=Math.sin(Math.PI*t);
- const grounded=mode==="Walk"||run;
- if(true){
- for(const side of ["L","R"])for(const [part,next,amount] of [["upperarm01","lowerarm01",.72],["upperleg01","lowerleg01",.85]]){
- const b=getBone(part+"."+side),n=getBone(next+"."+side);if(!b||!n||!b.parent)continue;
- const d=n.getWorldPosition(new THREE.Vector3()).sub(b.getWorldPosition(new THREE.Vector3())).normalize();
- const outward=rest.get("upperarm01."+side).clone().sub(rest.get("upperarm01."+(side==="L"?"R":"L")));outward.y=0;outward.normalize();const target=part==="upperarm01"?new THREE.Vector3(0,-1,0).addScaledVector(outward,.15).normalize():d.clone().lerp(new THREE.Vector3(0,-1,0),amount).normalize();
- const inv=b.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
- b.quaternion.premultiply(new THREE.Quaternion().setFromUnitVectors(d.applyQuaternion(inv),target.applyQuaternion(inv)));posed.updateMatrixWorld(true);
- }
- }
- const pelvis=getBone("pelvis")||getBone("root")||bones[0];
- const gaitBlend=grounded?THREE.MathUtils.smoothstep(t,0,.12)*(1-THREE.MathUtils.smoothstep(t,.84,1)):1;
- if(pelvis&&pelvis.parent){
-  turn(pelvis.name,jump?0:twist*Math.sin(phase)*gaitBlend,up);
-  turn(pelvis.name,jump?0:sway*Math.cos(phase)*gaitBlend,f);
- }
- for(const j of spineChain()){turn(j.name,jump?8*crouch/5:lean/5);turn(j.name,jump?0:-twist*Math.sin(phase)*gaitBlend/5,up);}
- turn("neck01",jump?0:-lean*.35);turn("head",jump?0:-lean*.3);
- for(const side of ["L","R"]){
- const p=phase+(side==="R"?Math.PI:0),wave=Math.sin(p);
- const limp=mode==="Injured Walk"&&side==="L"?.45:1;
- const stealth=["Stealth Walk","Sneak Walk"].includes(mode)?18:0;
- turn("upperleg01."+side,jump?-35*crouch:wave*stride*limp-stealth);
- turn("lowerleg01."+side,jump?65*crouch:Math.max(0,-wave)*knee*limp+stealth);
- if(!grounded){
-  turn("foot."+side,jump?-15*crouch:8*Math.cos(p)-Math.max(0,-wave)*12);
-  for(let toe=1;toe<=5;toe++)turn("toe"+toe+"-1."+side,jump?0:Math.max(0,Math.cos(p))*12);
- }
- if(grounded)turn("shoulder01."+side,wave*arm*.08,up);
- const swing=grounded?-Math.sin(p-.12*Math.PI)*arm*gaitBlend:wave*arm*limp;
- shoulderAngle(side,jump?35*crouch:swing);
- elbowAngle(side,jump?20*crouch:(elbow+Math.max(0,swing)*.25)*gaitBlend);
-
- turn("wrist."+side,jump?0:wave*4);
- }
- const height=jump?Math.sin(Math.PI*t)*.28:Math.abs(Math.sin(phase))*bob-(mode==="Stealth Walk"?.06:0);
- if(run)plantedRun(t,steps,f);
- else if(grounded)groundedWalk(t,steps,f,stride,bob);
- else bones[0].position.y+=height;
- if(!single&&!grounded){
- const root=bones[0];
- const hip=rest.get("upperleg01.L"),ankle=rest.get("foot.L");
- const legLength=hip&&ankle?hip.distanceTo(ankle):.8;
- const stepLength=2*legLength*Math.sin(THREE.MathUtils.degToRad(stride))*(run?1.05:.85);
- const worldOffset=f.clone().multiplyScalar(t*steps*stepLength).addScaledVector(axis,Math.sin(phase)*.012);
- if(root.parent){
- root.parent.updateWorldMatrix(true,false);
- const origin=root.parent.worldToLocal(new THREE.Vector3());
- worldOffset.copy(root.parent.worldToLocal(worldOffset).sub(origin));
- }
- root.position.add(worldOffset);
- }
- if(single){
- const smooth=x=>{x=THREE.MathUtils.clamp(x,0,1);return x*x*(3-2*x);};
- const u=mode==="Stand Up"?1-t:t;
- const load=jump||flight?(t<.28?smooth(t/.28):1-smooth((t-.28)/.18)):smooth(u);
- const land=jump&&t>.78?Math.sin(Math.PI*THREE.MathUtils.clamp((t-.78)/.22,0,1)):0;
- const bendAmount=sit?load:Math.max(load,land*.65);
- bones.forEach((b,i)=>{b.quaternion.copy(motionBase.q[i]);b.position.copy(motionBase.p[i]);});posed.updateMatrixWorld(true);
- for(const side of ["L","R"]){const outward=getBone("upperarm01."+side).getWorldPosition(new THREE.Vector3()).sub(getBone("upperarm01."+(side==="L"?"R":"L")).getWorldPosition(new THREE.Vector3()));outward.y=0;outward.normalize();aimCurrent("upperarm01."+side,"lowerarm01."+side,up.clone().negate().addScaledVector(outward,.15).normalize());aimCurrent("upperleg01."+side,"lowerleg01."+side,up.clone().negate());elbowAngle(side,0);turn("upperleg01."+side,-(sit?85:42)*bendAmount);turn("lowerleg01."+side,(sit?90:80)*bendAmount);turn("foot."+side,-(sit?5:38)*bendAmount);turn("upperarm01."+side,(sit?-18:35)*bendAmount-(jump||flight?65*smooth((t-.25)/.2)*(1-(jump?smooth((t-.6)/.4):0)):0));turn("lowerarm01."+side,-25*bendAmount);}
- for(const j of spineChain())turn(j.name,(sit?18:25)*bendAmount/Math.max(1,spineChain().length));
- const hip=rest.get("upperleg01.L"),ankle=rest.get("foot.L"),leg=hip&&ankle?hip.distanceTo(ankle):.8;
- const air=jump?Math.max(0,Math.sin(Math.PI*THREE.MathUtils.clamp((t-.4)/.38,0,1)))*leg*.55:flight?Math.pow(Math.max(0,(t-.35)/.65),1.6)*leg*3:0;
- const offset=up.clone().multiplyScalar(air-leg*(sit?.48:.19)*bendAmount).addScaledVector(f,sit?-leg*.22*load:flight?air*.45:0);const root=bones[0];if(root.parent){root.parent.updateWorldMatrix(true,false);const origin=root.parent.worldToLocal(new THREE.Vector3());offset.copy(root.parent.worldToLocal(offset).sub(origin));}root.position.add(offset);
- }
- posed.updateMatrixWorld(true);syncJoint();
-}
-$("motionPlay").onclick=()=>{
- motionPause();if(!motionCapture()){$("motionStatus").textContent="Build skeleton first.";return;}
- const mode=$("motionPreset").value,duration=actingDurations[mode]||({"Run":650,"Jump":1400,"Flying Launch":2200,"Sit Down":1800,"Stand Up":1800,"Slow Walk":1700,"Brisk Walk":900,"Elderly Walk":1900,"Sneak Walk":1800,"Stealth Walk":1700,"March":1000,"Angry Walk":950,"Heavy Walk":1450,"Sad Walk":1550,"Royal Walk":1450,"Injured Walk":1600})[mode]||1200;
- if(motionProgress>=1)motionProgress=0;
- let last=performance.now();
- function tick(now){
- if(!motionBase||motionBase.rig!==posed){motionPause();return;}
- const cycles=singleMotions.has(mode)?1:(Number($("motionSteps").value)||4)/2;
- motionProgress=Math.min(1,motionProgress+(now-last)/(duration*cycles)*Number($("motionSpeed").value)/100);last=now;
- motionPose(motionProgress);$("motionTime").value=Math.round(motionProgress*100);
- if(motionProgress>=1){motionFrame=0;$("motionStatus").textContent=singleMotions.has(mode)?mode+" complete":mode+" complete: "+$("motionSteps").value+" steps";return;}
- motionFrame=requestAnimationFrame(tick);
- }
- $("motionStatus").textContent="Playing "+mode;motionFrame=requestAnimationFrame(tick);
-};
-$("motionPause").onclick=()=>{motionPause();$("motionStatus").textContent="Paused";};
-$("motionRestore").onclick=()=>{motionRestore();$("motionStatus").textContent="Base pose restored";};
-$("motionTime").oninput=()=>{motionPause();if(motionCapture()){motionProgress=Number($("motionTime").value)/100;motionPose(motionProgress);}};
-$("motionPreset").onchange=$("motionSteps").onchange=()=>{motionRestore();};
-const priorMotionTest=$("runHandTests").onclick;
-$("runHandTests").onclick=()=>{motionRestore();return priorMotionTest();};
-const priorMotionPunch=play410.onclick;
-play410.onclick=()=>{motionRestore();return priorMotionPunch();};
-const priorMotionReset=$("resetPose").onclick;
-$("resetPose").onclick=()=>{motionRestore();return priorMotionReset();};
-
-
 const stancePanel=document.createElement("details");
 stancePanel.open=true;
 stancePanel.innerHTML='<summary>Standing Pose & Body Stance</summary><button id="stanceNatural">Natural Standing</button><button id="stanceA">Restore A-Pose</button><label>Arm lowering <input id="stanceArms" type="range" min="0" max="100" value="0"></label><label>Leg closing <input id="stanceLegs" type="range" min="0" max="100" value="0"></label><p id="stanceStatus">Build skeleton first.</p>';
@@ -3514,7 +3181,7 @@ document.querySelector("aside").prepend(stancePanel);
 let stanceRig=null,stanceBase=null;
 function applyStance(){
  if(!posed||restRig!==posed){$("stanceStatus").textContent="Build skeleton first.";return;}
- motionRestore();stop410();if(testSnapshot)finishHandTests();
+ stop410();if(testSnapshot)finishHandTests();
  if(stanceRig!==posed){stanceRig=posed;stanceBase=new Map();for(const side of ["L","R"]){const b=getBone("upperleg01."+side);if(b)stanceBase.set(b.name,b.quaternion.clone());}}
  const down=new THREE.Vector3(0,-1,0);
  for(const side of ["L","R"])for(const [part,next,id] of [["upperarm01","lowerarm01","stanceArms"],["upperleg01","lowerleg01","stanceLegs"]]){
@@ -3615,7 +3282,7 @@ document.querySelector("aside").prepend(mocapPanel);
 let captureData=null,captureBase=null,captureRAF=0,captureTime=0;
 function captureStop(){if(captureRAF)cancelAnimationFrame(captureRAF);captureRAF=0;}
 function captureRestore(){captureStop();if(captureBase&&captureBase.rig===posed){bones.forEach((b,i)=>{b.quaternion.copy(captureBase.q[i]);b.position.copy(captureBase.p[i]);});posed.updateMatrixWorld(true);syncJoint();}captureBase=null;captureTime=0;if(captureData){captureData.anchors=null;captureData.lastTime=null;}$("bvhTime").value=0;}
-function captureInit(){if(!posed||restRig!==posed||!captureData)return false;motionRestore();stop410();if(testSnapshot)finishHandTests();if(!captureBase||captureBase.rig!==posed){captureBase={rig:posed,q:bones.map(b=>b.quaternion.clone()),p:bones.map(b=>b.position.clone())};}return true;}
+function captureInit(){if(!posed||restRig!==posed||!captureData)return false;stop410();if(testSnapshot)finishHandTests();if(!captureBase||captureBase.rig!==posed){captureBase={rig:posed,q:bones.map(b=>b.quaternion.clone()),p:bones.map(b=>b.position.clone())};}return true;}
 const normMotionName=n=>n.toLowerCase().replace(/[^a-z0-9]/g,"");
 function captureWorld(b){return b.getWorldPosition(new THREE.Vector3());}
 function captureTranslate(b,v){if(b.parent){b.parent.updateWorldMatrix(true,false);const origin=b.parent.worldToLocal(new THREE.Vector3());v=b.parent.worldToLocal(v.clone()).sub(origin);}b.position.add(v);posed.updateMatrixWorld(true);}
@@ -3685,23 +3352,23 @@ $("bvhDemo").textContent="Load & Play Recorded Dance (Test)";
 $("bvhPlay").onclick=()=>{captureStop();if(!captureInit()){$("bvhStatus").textContent="Build skeleton and load a recording first.";return;}if(captureTime>=captureData.clip.duration)captureTime=0;let last=performance.now();function tick(now){if(!captureBase||captureBase.rig!==posed){captureStop();return;}captureTime=Math.min(captureData.clip.duration,captureTime+(now-last)/1000);last=now;capturePose(captureTime);$("bvhTime").value=Math.round(1000*captureTime/captureData.clip.duration);if(captureTime<captureData.clip.duration)captureRAF=requestAnimationFrame(tick);else captureRAF=0;}captureRAF=requestAnimationFrame(tick);};
 $("bvhPause").onclick=captureStop;$("bvhRestore").onclick=captureRestore;
 $("bvhTime").oninput=()=>{captureStop();if(captureInit()){captureTime=Number($("bvhTime").value)/1000*captureData.clip.duration;capturePose(captureTime);}};
-for(const id of ["motionPlay","resetPose","runHandTests","stanceNatural","stanceA"]){const old=$(id).onclick;$(id).onclick=()=>{captureRestore();return old?.();};}
+for(const id of ["resetPose","runHandTests","stanceNatural","stanceA"]){const old=$(id).onclick;$(id).onclick=()=>{captureRestore();return old?.();};}
 
 const seqPanel=document.createElement("details");seqPanel.open=true;
 seqPanel.innerHTML='<summary>Action Sequencer / Pose Library</summary><label>Action <select id="seqAction"></select></label><label>Duration (seconds) <input id="seqDuration" type="number" min=".25" max="60" step=".25" value="2"></label><button id="seqAdd">Add action</button><button id="seqSavePose">Capture current pose</button><div id="seqRows"></div><button id="seqPlay">Play sequence</button><button id="seqStop">Stop & restore</button><label>Timeline <input id="seqTime" type="range" min="0" max="1000" value="0"></label><p id="seqStatus">Experimental sequencing; existing motion quality is unchanged.</p>';
 document.querySelector("aside").prepend(seqPanel);
 const seqActions=$("seqAction"),seqItems=[],seqPoses=new Map();let seqBase=null,seqRAF=0,seqSerial=0;
-for(const name of ["Stand",...Array.from($("motionPreset").options,o=>o.value),"Recorded BVH"]){const o=document.createElement("option");o.value=o.textContent=name;seqActions.append(o);}
+for(const name of ["Recorded BVH"]){const o=document.createElement("option");o.value=o.textContent=name;seqActions.append(o);}
 function seqSnapshot(){return {rig:posed,q:bones.map(b=>b.quaternion.clone()),p:bones.map(b=>b.position.clone())};}
 function seqApply(s){if(!s||s.rig!==posed)return;for(let i=0;i<bones.length;i++){bones[i].quaternion.copy(s.q[i]);bones[i].position.copy(s.p[i]);}posed.updateMatrixWorld(true);}
-function seqStop(){if(seqRAF)cancelAnimationFrame(seqRAF);seqRAF=0;if(seqBase&&seqBase.rig===posed){seqApply(seqBase);syncJoint();}seqBase=null;motionBase=null;captureBase=null;}
+function seqStop(){if(seqRAF)cancelAnimationFrame(seqRAF);seqRAF=0;if(seqBase&&seqBase.rig===posed){seqApply(seqBase);syncJoint();}seqBase=null;captureBase=null;}
 function seqRender(){const list=$("seqRows");list.replaceChildren();seqItems.forEach((item,i)=>{const row=document.createElement("div");const label=document.createElement("span");label.textContent=(i+1)+". "+item.name+" — "+item.duration+"s ";row.append(label);for(const [title,delta] of [["↑",-1],["↓",1],["Remove",0]]){const b=document.createElement("button");b.textContent=title;b.disabled=delta!==0&&(i+delta<0||i+delta>=seqItems.length);b.onclick=()=>{seqStop();if(delta===0)seqItems.splice(i,1);else [seqItems[i],seqItems[i+delta]]=[seqItems[i+delta],seqItems[i]];seqRender();};row.append(b);}list.append(row);});}
 $("seqAdd").onclick=()=>{seqStop();const duration=Number($("seqDuration").value);if(!Number.isFinite(duration)||duration<.25||duration>60)return;seqItems.push({name:seqActions.value,duration});seqRender();};
 $("seqSavePose").onclick=()=>{if(!posed||restRig!==posed)return;const name="Custom pose "+(++seqSerial);seqPoses.set(name,seqSnapshot());const o=document.createElement("option");o.value=o.textContent=name;seqActions.append(o);seqActions.value=name;$("seqStatus").textContent=name+" captured for this rig.";};
-function seqPrepare(){if(!posed||restRig!==posed||!seqItems.length)return false;if(seqBase&&seqBase.rig===posed)return true;motionRestore();captureRestore();stop410();if(testSnapshot)finishHandTests();seqBase=seqSnapshot();return true;}
+function seqPrepare(){if(!posed||restRig!==posed||!seqItems.length)return false;if(seqBase&&seqBase.rig===posed)return true;captureRestore();stop410();if(testSnapshot)finishHandTests();seqBase=seqSnapshot();return true;}
 function seqSample(item,t,base){seqApply(base);if(item.name==="Stand")return seqSnapshot();if(seqPoses.has(item.name)){const p=seqPoses.get(item.name);if(p.rig===posed){const rootPos=bones[0].position.clone();seqApply(p);bones[0].position.copy(rootPos);posed.updateMatrixWorld(true);}return seqSnapshot();}
 if(item.name==="Recorded BVH"){if(!captureData)return seqSnapshot();captureBase=base;captureData.anchors=null;capturePose(t*captureData.clip.duration);captureBase=null;return seqSnapshot();}
-const old=$("motionPreset").value;$("motionPreset").value=item.name;motionBase=motionWithFeet(base);try{motionPose(t);}finally{motionBase=null;$("motionPreset").value=old;}return seqSnapshot();}
+return seqSnapshot();}
 function seqPose(seconds){if(!seqBase||seqBase.rig!==posed)return;let base=seqBase,elapsed=0,seatedBase=null;for(const item of seqItems){const t=THREE.MathUtils.clamp((seconds-elapsed)/item.duration,0,1);if(item.name==="Sit Down")seatedBase=base;
  const result=seqSample(item,t,item.name==="Stand Up"&&seatedBase?seatedBase:base);
  if(item.name!=="Sit Down")seatedBase=null;
@@ -3709,7 +3376,7 @@ function seqPose(seconds){if(!seqBase||seqBase.rig!==posed)return;let base=seqBa
 const seqTotal=()=>seqItems.reduce((n,x)=>n+x.duration,0);
 $("seqPlay").onclick=()=>{if(seqRAF)cancelAnimationFrame(seqRAF);if(!seqPrepare()){$("seqStatus").textContent="Build skeleton and add actions first.";return;}const start=performance.now(),total=seqTotal();function frame(now){if(!seqBase||seqBase.rig!==posed){seqStop();return;}const t=Math.min(total,(now-start)/1000);seqPose(t);$("seqTime").value=Math.round(t/total*1000);if(t<total)seqRAF=requestAnimationFrame(frame);else seqRAF=0;}seqRAF=requestAnimationFrame(frame);};
 $("seqStop").onclick=seqStop;$("seqTime").oninput=()=>{if(seqRAF)cancelAnimationFrame(seqRAF);seqRAF=0;if(seqPrepare())seqPose(Number($("seqTime").value)/1000*seqTotal());};
-for(const id of ["motionPlay","bvhPlay","resetPose","runHandTests","stanceNatural","stanceA"]){const old=$(id).onclick;$(id).onclick=()=>{if(seqBase)seqStop();return old?.();};}
+for(const id of ["bvhPlay","resetPose","runHandTests","stanceNatural","stanceA"]){const old=$(id).onclick;$(id).onclick=()=>{if(seqBase)seqStop();return old?.();};}
 
 const blenderPanel=document.createElement("details");blenderPanel.open=true;
 blenderPanel.innerHTML='<summary>Blender Python Bridge</summary><button id="blenderExport">Export character rig (.glb)</button><label>Preview Blender output <input id="blenderImport" type="file" accept=".glb"></label><button id="blenderClear">Remove imported preview</button><p id="blenderStatus">Build skeleton before export. Blender processing is external.</p>';
@@ -3717,33 +3384,23 @@ document.querySelector("aside").prepend(blenderPanel);
 let blenderPreview=null,blenderMixer=null,blenderSkeleton=null;const blenderClock=new THREE.Clock();
 $("blenderExport").onclick=async()=>{try{if(!posed||restRig!==posed)throw Error("Build skeleton first.");const {GLTFExporter}=await import("three/addons/exporters/GLTFExporter.js");posed.updateMatrixWorld(true);const result=await new GLTFExporter().parseAsync(posed,{binary:true,onlyVisible:false});const url=URL.createObjectURL(new Blob([result],{type:"model/gltf-binary"}));const a=document.createElement("a");a.href=url;a.download="kumar-character.glb";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);$("blenderStatus").textContent="Character rig exported.";}catch(e){$("blenderStatus").textContent=e.message;}};
 const animatedExport=document.createElement("button");
-animatedExport.textContent="Export selected motion for Blender (.glb)";
+animatedExport.textContent="Export manual sequence (.glb)";
 $("blenderExport").after(animatedExport);
 animatedExport.onclick=async()=>{
  const status=$("blenderStatus");
- let rig=null,snapshot=null;
  try{
-  motionPause();
-  if(!motionCapture())throw Error("Build skeleton first");
-  rig=posed;snapshot=motionBase;
-  const mode=$("motionPreset").value;
-  const duration=(actingDurations[mode]||({Jump:1400,"Flying Launch":2200,"Sit Down":1800,"Stand Up":1800}[mode])||Number($("motionSteps").value)*550)/1000;
-  const count=Math.max(2,Math.ceil(duration*30)+1);
-  const times=[],values=bones.map(()=>({q:[],p:[]}));
-  for(let i=0;i<count;i++){
-   times.push(i*duration/(count-1));motionPose(i/(count-1));
-   bones.forEach((b,j)=>{values[j].q.push(...b.quaternion.toArray());values[j].p.push(...b.position.toArray());});
-  }
-  const tracks=bones.flatMap((b,j)=>[new THREE.QuaternionKeyframeTrack(b.uuid+".quaternion",times,values[j].q),new THREE.VectorKeyframeTrack(b.uuid+".position",times,values[j].p)]);
-  motionRestore();
-  const clip=new THREE.AnimationClip(mode,duration,tracks);
-  const {GLTFExporter}=await import("three/addons/exporters/GLTFExporter.js");
-  if(posed!==rig)throw Error("Character changed during export");
-  const result=await new GLTFExporter().parseAsync(rig,{binary:true,onlyVisible:false,animations:[clip]});
-  const url=URL.createObjectURL(new Blob([result],{type:"model/gltf-binary"}));
-  const a=document.createElement("a");a.href=url;a.download="kumar-animated.glb";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-  status.textContent="Animated GLB exported: "+mode+" ("+count+" samples).";
- }catch(e){status.textContent=e.message;}finally{if(snapshot&&motionBase===snapshot&&posed===rig)motionRestore();}
+ if(!seqPrepare())throw Error("Build a rig and add manual poses or imported motion first.");
+ const rig=posed,duration=seqTotal(),count=Math.max(2,Math.ceil(duration*30)+1);
+ if(count>18001)throw Error("Export limit: 600 seconds.");
+ const times=[],values=bones.map(()=>({q:[],p:[]}));
+ try{for(let i=0;i<count;i++){const t=i*duration/(count-1);times.push(t);seqPose(t);bones.forEach((b,j)=>{values[j].q.push(...b.quaternion.toArray());values[j].p.push(...b.position.toArray());});}}finally{seqStop();}
+ const tracks=bones.flatMap((b,j)=>[new THREE.QuaternionKeyframeTrack(b.uuid+".quaternion",times,values[j].q),new THREE.VectorKeyframeTrack(b.uuid+".position",times,values[j].p)]);
+ const {GLTFExporter}=await import("three/addons/exporters/GLTFExporter.js");
+ if(posed!==rig)throw Error("Rig changed during export.");
+ const result=await new GLTFExporter().parseAsync(rig,{binary:true,onlyVisible:false,animations:[new THREE.AnimationClip("Manual sequence",duration,tracks)]});
+ const url=URL.createObjectURL(new Blob([result],{type:"model/gltf-binary"}));const a=document.createElement("a");a.href=url;a.download="kumar-animated.glb";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ status.textContent="Manual sequence exported.";
+ }catch(e){status.textContent=e.message;}
 };
 function clearBlenderPreview(){
  if(blenderPreview){
@@ -3826,7 +3483,7 @@ window.KumarBlockingBridge={
  const q=frame.rotations[i],p=frame.positions[i];if(!Array.isArray(q)||q.length!==4||!Array.isArray(p)||p.length!==3||![...q,...p].every(Number.isFinite))continue;
  bone.quaternion.fromArray(q).normalize();bone.position.fromArray(p);changed++;}
  posed.updateMatrixWorld(true);syncJoint();return changed>0;},
- stopAnimations(){try{seqStop();}catch(e){}try{motionRestore();}catch(e){}try{captureRestore();}catch(e){}try{stop410();}catch(e){}}
+ stopAnimations(){try{seqStop();}catch(e){}try{}catch(e){}try{captureRestore();}catch(e){}try{stop410();}catch(e){}}
 };
 
 let shadowRig=null;
