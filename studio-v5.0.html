@@ -248,7 +248,7 @@ function ksApplyCameraLock(){
  if(toggle)toggle.checked=ksCameraLocked;
  const button=document.getElementById('ksCameraLockButton');
  if(button){
-  button.textContent=ksCameraLocked?'🔒 Camera Locked':'🔓 Camera Free';
+  button.textContent=ksCameraLocked?'🔒 Lock':'🔓 Free';
   button.setAttribute('aria-pressed',String(ksCameraLocked));
   button.title=ksCameraLocked?'Unlock touch camera orbit':'Lock viewport camera while editing';
   button.style.background=ksCameraLocked?'#644799':'#29263a';
