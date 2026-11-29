@@ -307,10 +307,31 @@ body.ks-pro button:focus-visible,body.ks-pro input:focus-visible,body.ks-pro sel
 @media(max-width:700px){body.ks-pro #ksViewBar .ks-view-modes button{min-width:40px!important;min-height:36px!important}body.ks-pro #ksToolSearch{padding:8px!important}}
 `;
 document.head.append(professionalTheme);
+// Compact inspector: give the actual 3D canvas priority on iPad landscape.
+const narrowInspector=document.createElement('style');
+narrowInspector.id='ksNarrowInspector';
+narrowInspector.textContent=`
+body.ks-pro #ksInspector{width:clamp(168px,19vw,230px)!important;flex-basis:clamp(168px,19vw,230px)!important;max-width:32vw!important}
+body.ks-pro #ksInspector.collapsed{width:0!important;flex-basis:0!important}
+body.ks-pro #ksInspector>aside{padding:5px!important}
+body.ks-pro #ksInspector aside details{padding:0 5px 5px!important}
+body.ks-pro #ksInspector aside label,body.ks-pro #ksInspector aside p{font-size:11px!important;line-height:1.35}
+body.ks-pro #ksInspector aside summary{font-size:11px!important;line-height:1.35}
+body.ks-pro #ksToolSearch{padding:7px!important;margin:6px 5px 2px!important;width:calc(100% - 10px)!important;font-size:12px!important}
+body.ks-pro #ksSearchHelp{font-size:10px!important;padding:0 7px 4px!important}
+body.ks-pro .ks-panel-head{padding:0 6px!important;font-size:10px!important;letter-spacing:0!important}
+body.ks-pro #ksProTools{width:56px!important;flex-basis:56px!important}
+body.ks-pro #ksProTools button{min-height:43px!important}
+body.ks-pro .ks-tool-glyph{font-size:18px!important}
+body.ks-pro .ks-tool-label{font-size:9px!important}
+@media(max-width:900px){body.ks-pro #ksInspector{width:clamp(156px,21vw,192px)!important;flex-basis:clamp(156px,21vw,192px)!important}body.ks-pro #ksProTools{width:48px!important;flex-basis:48px!important}}
+@media(max-width:600px){body.ks-pro #ksInspector{width:clamp(138px,29vw,168px)!important;flex-basis:clamp(138px,29vw,168px)!important}body.ks-pro #ksProTools{width:44px!important;flex-basis:44px!important}}
+`;
+document.head.append(narrowInspector);
 const resizeGrip=document.createElement('div');resizeGrip.id='ksInspectorResize';resizeGrip.title='Drag to resize properties';inspector.append(resizeGrip);
 let resizeStart=null;
 resizeGrip.addEventListener('pointerdown',e=>{resizeStart={x:e.clientX,w:inspector.getBoundingClientRect().width};resizeGrip.setPointerCapture(e.pointerId);e.preventDefault();});
-resizeGrip.addEventListener('pointermove',e=>{if(!resizeStart)return;const w=Math.max(160,Math.min(main.clientWidth*.48,resizeStart.w+resizeStart.x-e.clientX));inspector.style.width=w+'px';inspector.style.flexBasis=w+'px';window.dispatchEvent(new Event('resize'));});
+resizeGrip.addEventListener('pointermove',e=>{if(!resizeStart)return;const w=Math.max(160,Math.min(main.clientWidth*.48,resizeStart.w+resizeStart.x-e.clientX));inspector.style.setProperty('width',w+'px','important');inspector.style.setProperty('flex-basis',w+'px','important');window.dispatchEvent(new Event('resize'));});
 for(const event of ['pointerup','pointercancel','lostpointercapture'])resizeGrip.addEventListener(event,()=>{resizeStart=null;});
 function relocateCapture(){const capture=document.getElementById('ks-render-tools');if(capture&&capture.parentElement!==aside)aside.append(capture);}
 relocateCapture();new MutationObserver(relocateCapture).observe(view,{childList:true});
