@@ -100,6 +100,22 @@ search.addEventListener('input',()=>{
  }
  searchHelp.textContent=q?(matches+' matching tool groups'):'Search tools by name';
 });
+// Beginner / Pro only changes presentation; all underlying tools stay intact.
+const layoutSwitch=button('Pro','Switch between beginner and professional tool layouts',()=>{
+ const pro=document.body.dataset.ksLayout!=='pro';
+ document.body.dataset.ksLayout=pro?'pro':'beginner';
+ layoutSwitch.textContent=pro?'Pro':'Beginner';
+ layoutSwitch.setAttribute('aria-pressed',String(pro));
+ try{localStorage.setItem('ks-ui-layout',pro?'pro':'beginner');}catch{}
+});
+layoutSwitch.id='ksLayoutSwitch';
+const headerActions=document.querySelector('.ks-header-actions');
+headerActions?.prepend(layoutSwitch);
+let initialLayout='beginner';
+try{initialLayout=localStorage.getItem('ks-ui-layout')||'beginner';}catch{}
+document.body.dataset.ksLayout=initialLayout==='pro'?'pro':'beginner';
+layoutSwitch.textContent=document.body.dataset.ksLayout==='pro'?'Pro':'Beginner';
+layoutSwitch.setAttribute('aria-pressed',String(document.body.dataset.ksLayout==='pro'));
 const viewBar=document.createElement('div');viewBar.id='ksViewBar';viewBar.innerHTML='<div class="ks-view-modes"><button data-view="front">Front</button><button data-view="side">Side</button><button data-view="back">Back</button><button data-view="full">Full</button></div><span>◫ 3D VIEWPORT</span>';view.append(viewBar);
 viewBar.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>document.getElementById(b.dataset.view)?.click());
 function choose(name){
@@ -222,6 +238,11 @@ body.ks-pro #ksInspector>aside{box-sizing:border-box;min-width:0!important;overf
 document.head.append(compactStyle);
 const clarityStyle=document.createElement('style');clarityStyle.id='ksClarityCss';clarityStyle.textContent=`
 /* Tablet-first workspace: tools remain visible and identifiable. */
+#ksLayoutSwitch{min-width:68px!important;width:auto!important;padding:0 7px!important;font-size:11px!important;background:#3d3158!important;border:1px solid #a48bc9!important}
+body[data-ks-layout=beginner] #ksProTools .ks-tool-section{display:none}
+body[data-ks-layout=beginner] #ksProTools button:nth-of-type(n+9){display:none!important}
+body[data-ks-layout=beginner] #ksProTools button.selected{display:flex!important}
+
 #ksProTools{scrollbar-width:thin;gap:2px!important;padding-top:4px!important}
 #ksProTools .ks-tool-section{width:100%;font-size:9px;font-weight:800;letter-spacing:.08em;color:#c6a4ef;padding:10px 2px 4px;border-top:1px solid #383347;text-align:center;flex:0 0 auto}
 #ksProTools .ks-tool-section:first-child{border:0;padding-top:3px}
