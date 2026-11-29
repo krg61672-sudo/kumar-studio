@@ -139,6 +139,17 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
       return withinVirtual(element);
     })&&event.cancelable)event.preventDefault();
   },{capture:true,passive:false});
+  // Safari: selection often starts on inspector text behind a floating stick.
+  // Keep real inputs selectable, but block long-press selection on UI surfaces.
+  const editableTarget=target=>target instanceof Element&&!!target.closest('input,textarea,select,[contenteditable=true]');
+  document.addEventListener('selectstart',event=>{
+    if(document.body.classList.contains('ks-pro')&&!editableTarget(event.target))event.preventDefault();
+  },true);
+  document.addEventListener('touchstart',event=>{
+    if(!event.cancelable)return;
+    const t=event.target;
+    if(t instanceof Element&&t.closest('.ks-virtual .ks-pad,.ks-virtual header'))event.preventDefault();
+  },{capture:true,passive:false});
   const status=document.createElement('div');
   status.setAttribute('role','status');
   const persist=()=>{try{localStorage.setItem(storageKey,JSON.stringify(settings));}catch{}};
@@ -321,8 +332,17 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
         defaultX=left?clamp(neighbor/room,0,1):clamp(1-neighbor/room,0,1);
       }
     }
-    node.style.left=(panel.x??defaultX)*Math.max(0,innerWidth-node.offsetWidth)+'px';
-    node.style.top=(panel.y??defaultY)*Math.max(0,innerHeight-node.offsetHeight)+'px';
+    // Clamp sticks to the actual 3D viewport, not the properties inspector.
+    // Old saved positions are also constrained so updates fix existing layouts.
+    const viewport=byId('view')?.getBoundingClientRect();
+    const isStick=key==='left'||key==='right';
+    const minX=isStick&&viewport?Math.max(0,viewport.left+8):0;
+    const maxX=isStick&&viewport?Math.max(minX,viewport.right-node.offsetWidth-8):Math.max(0,innerWidth-node.offsetWidth);
+    const desiredX=(panel.x??defaultX)*Math.max(0,innerWidth-node.offsetWidth);
+    node.style.left=clamp(desiredX,minX,maxX)+'px';
+    const desiredY=(panel.y??defaultY)*Math.max(0,innerHeight-node.offsetHeight);
+    const maxY=Math.max(0,innerHeight-node.offsetHeight-6);
+    node.style.top=clamp(desiredY,0,maxY)+'px';
   }
 
   function createPanel(key,label) {
