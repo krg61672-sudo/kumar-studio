@@ -238,6 +238,40 @@ function mountCameraInputMode(){
   controls.update();
  });
 }
+// Explicit viewport camera lock for touch modeling and sculpting.
+// Independent of edit-mode OrbitControls requests; persisted on this device.
+let ksCameraLocked=false;
+try{ksCameraLocked=localStorage.getItem('ks-camera-lock')==='1';}catch{}
+function ksApplyCameraLock(){
+ joystickOnly=ksCameraLocked;
+ const toggle=document.getElementById('ksJoystickCameraOnly');
+ if(toggle)toggle.checked=ksCameraLocked;
+ const button=document.getElementById('ksCameraLockButton');
+ if(button){
+  button.textContent=ksCameraLocked?'🔒 Camera Locked':'🔓 Camera Free';
+  button.setAttribute('aria-pressed',String(ksCameraLocked));
+  button.title=ksCameraLocked?'Unlock touch camera orbit':'Lock viewport camera while editing';
+  button.style.background=ksCameraLocked?'#644799':'#29263a';
+ }
+ controls.update();
+}
+function ksMountCameraLockButton(){
+ const header=document.querySelector('.ks-header-actions');
+ if(!header||document.getElementById('ksCameraLockButton'))return;
+ const button=document.createElement('button');
+ button.type='button';button.id='ksCameraLockButton';
+ button.style.cssText='min-height:36px;padding:5px 9px;border:1px solid #8b77b4;border-radius:7px;color:#fff;font:12px system-ui;touch-action:manipulation;white-space:nowrap';
+ button.addEventListener('click',()=>{
+  ksCameraLocked=!ksCameraLocked;
+  try{localStorage.setItem('ks-camera-lock',ksCameraLocked?'1':'0');}catch{}
+  ksApplyCameraLock();
+ });
+ header.prepend(button);
+ ksApplyCameraLock();
+}
+new MutationObserver(ksMountCameraLockButton).observe(document.body,{childList:true,subtree:true});
+ksMountCameraLockButton();
+ksApplyCameraLock();
 renderer.domElement.style.touchAction='none';
 renderer.domElement.style.userSelect='none';
 renderer.domElement.style.webkitUserSelect='none';
