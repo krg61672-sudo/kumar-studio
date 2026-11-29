@@ -328,6 +328,19 @@ body.ks-pro .ks-tool-label{font-size:9px!important}
 @media(max-width:600px){body.ks-pro #ksInspector{width:clamp(138px,29vw,168px)!important;flex-basis:clamp(138px,29vw,168px)!important}body.ks-pro #ksProTools{width:44px!important;flex-basis:44px!important}}
 `;
 document.head.append(narrowInspector);
+// Keep every left toolbar label centered and fully readable on touch tablets.
+const leftToolbarFix=document.createElement('style');
+leftToolbarFix.id='ksLeftToolbarFix';
+leftToolbarFix.textContent=`
+body.ks-pro #ksProTools{box-sizing:border-box!important;width:68px!important;min-width:68px!important;flex:0 0 68px!important;padding:6px 4px!important;overflow-x:hidden!important;overflow-y:auto!important;align-items:stretch!important}
+body.ks-pro #ksProTools button{box-sizing:border-box!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:3px!important;width:100%!important;min-width:0!important;max-width:100%!important;min-height:51px!important;padding:5px 2px!important;flex:0 0 auto!important;overflow:hidden!important;text-align:center!important}
+body.ks-pro #ksProTools button[hidden]{display:none!important}
+body.ks-pro #ksProTools .ks-tool-glyph{display:block!important;font-size:20px!important;line-height:23px!important;flex:0 0 auto!important}
+body.ks-pro #ksProTools .ks-tool-label{display:block!important;width:100%!important;max-width:100%!important;font-size:10px!important;line-height:12px!important;text-align:center!important;white-space:normal!important;overflow-wrap:anywhere!important}
+body.ks-pro #ksProTools .ks-tool-section{width:100%!important;min-width:0!important;overflow-wrap:anywhere!important;text-align:center!important;font-size:8px!important;padding:7px 0 3px!important}
+@media(max-width:700px){body.ks-pro #ksProTools{width:60px!important;min-width:60px!important;flex-basis:60px!important}body.ks-pro #ksProTools .ks-tool-label{font-size:9px!important}}
+`;
+document.head.append(leftToolbarFix);
 const resizeGrip=document.createElement('div');resizeGrip.id='ksInspectorResize';resizeGrip.title='Drag to resize properties';inspector.append(resizeGrip);
 let resizeStart=null;
 resizeGrip.addEventListener('pointerdown',e=>{resizeStart={x:e.clientX,w:inspector.getBoundingClientRect().width};resizeGrip.setPointerCapture(e.pointerId);e.preventDefault();});
