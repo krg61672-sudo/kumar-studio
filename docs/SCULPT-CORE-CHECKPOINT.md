@@ -26,6 +26,12 @@ Chromium's emulated touch input refined the same 720-triangle sphere to 1,354 tr
 
 The published Studio URL returned HTTP 200 and its HTML matched the main branch SHA-256. Its shell was visible in the cloud browser, which could not initialize WebGL. Production 3D verification and certification remain open.
 
+## Sculpt mask interoperability
+
+An ordinary sculpt stroke no longer writes an all-zero mask into the geometry. Clearing the final masked region also removes the empty mask. Chromium verified that an unmasked sphere can be subdivided after a sculpt stroke and that a genuinely masked sphere is rejected while its source geometry stays intact.
+
+Desktop WebKit coverage was added as a separate GitHub Actions job. The local WebKit binary downloaded successfully, but could not launch because the host lacks GTK, Graphene and GLES runtime libraries. A WebKit job result still needs to be checked.
+
 ## Release checklist still open
 
 | Area | Next acceptance gate |

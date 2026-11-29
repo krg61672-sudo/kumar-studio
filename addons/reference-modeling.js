@@ -261,7 +261,7 @@ const sculptMasks={
 function showSculptMask(mesh){
  if(!mesh)return;
  const g=mesh.geometry,a=g.attributes.position,mask=sculptMasks.get(g);
- if(!mask||!$('refMaskShow').checked){g.deleteAttribute('color');mesh.material.vertexColors=false;}
+ if(!mask?.some(value=>value>0)||!$('refMaskShow').checked){g.deleteAttribute('color');mesh.material.vertexColors=false;}
  else{const colors=new Float32Array(a.count*3);for(let i=0;i<a.count;i++)colors.fill(1-.8*(mask[i]||0),i*3,i*3+3);g.setAttribute('color',new a.constructor(colors,3));mesh.material.vertexColors=true;}
  mesh.material.needsUpdate=true;
 }
@@ -275,7 +275,9 @@ $("refMaskClear").onclick=()=>{const g=edit.active()?.geometry;if(g){bridge.chec
 function advancedStroke(mode,delta,radius,strength,e){
  const mesh=edit.active(),g=mesh?.geometry,a=g?.attributes.position;
  if(!a||mesh!==gesture.mesh||a.count>150000||g.morphAttributes.position?.length||mesh.isSkinnedMesh)return false;
- let mask=sculptMasks.get(g);if(!mask||mask.length!==a.count){mask=new Float32Array(a.count);sculptMasks.set(g,mask);}
+ const paintingMask=mode==='mask'||mode==='unmask';
+ let mask=sculptMasks.get(g);
+ if(mask?.length!==a.count)mask=paintingMask?new Float32Array(a.count):null;
  const src=Float32Array.from(a.array), c=gesture.center,n=gesture.normal;
  // Weld coincident corners for neighborhood smoothing, including non-indexed meshes.
  let smoothData=null;
@@ -298,7 +300,7 @@ function advancedStroke(mode,delta,radius,strength,e){
    const j=i*3,p=[src[j],src[j+1],src[j+2]],v=p.map((x,k)=>x-hit.c[k]),dist=Math.hypot(...v);
    if(dist>=radius)continue;
    const t=1-dist/radius,w=fall==='linear'?t:fall==='sharp'?t*t:t*t*(3-2*t),dot=v.reduce((sum,x,k)=>sum+x*hit.n[k],0);
-   if(mode==='mask'||mode==='unmask'){mask[i]=Math.max(0,Math.min(1,mask[i]+(mode==='mask'?1:-1)*w*amount));changed=true;continue;}
+   if(paintingMask){mask[i]=Math.max(0,Math.min(1,mask[i]+(mode==='mask'?1:-1)*w*amount));changed=true;continue;}
    let move;
    if(mode==='smooth'){
  const id=smoothData.ids[i],ns=smoothData.neighbors[id],mean=[0,0,0];
@@ -311,10 +313,15 @@ function advancedStroke(mode,delta,radius,strength,e){
    else if(mode==='scrape'||mode==='fill')move=[0,0,0];
    else if(mode==='clay'||mode==='draw')move=hit.n.map(x=>x*radius*amount*.25);
    else {const limit=radius*.12, length=Math.hypot(...hit.d)*strength*(mode==='snake'?1.5:1);move=hit.d.map(x=>x*strength*(mode==='snake'?1.5:1)*Math.min(1,limit/Math.max(length,1e-9)));}
-   a.setXYZ(i,a.getX(i)+move[0]*w*(1-mask[i]),a.getY(i)+move[1]*w*(1-mask[i]),a.getZ(i)+move[2]*w*(1-mask[i]));changed=true;
+   const influence=w*(1-(mask?.[i]??0));
+   a.setXYZ(i,a.getX(i)+move[0]*influence,a.getY(i)+move[1]*influence,a.getZ(i)+move[2]*influence);changed=true;
   }
  }
- if(changed){if(mode==="mask"||mode==="unmask"){sculptMasks.set(g,mask);showSculptMask(mesh);}a.needsUpdate=true;g.computeVertexNormals();g.computeBoundingBox();g.computeBoundingSphere();}
+ if(changed){if(paintingMask){
+  if(mask.some(value=>value>0))sculptMasks.set(g,mask);
+  else sculptMasks.delete(g);
+  showSculptMask(mesh);
+ }a.needsUpdate=true;g.computeVertexNormals();g.computeBoundingBox();g.computeBoundingSphere();}
  return changed;
 }
 function applyStroke(e){

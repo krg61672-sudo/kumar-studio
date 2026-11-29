@@ -2964,7 +2964,7 @@ window.KumarShapeBridge={
    const obj=activeModelingBlock,g=obj?.geometry;
    if(!g||obj.isSkinnedMesh||Object.keys(g.morphAttributes).length)throw Error('Select an editable static mesh');
    if(!Number.isInteger(level)||level<1||level>4)throw Error('Invalid subdivision level');
-   if(Object.keys(g.attributes).some(k=>!['position','normal','uv'].includes(k))||g.userData.sculptMask||Array.isArray(obj.material))throw Error('Protected mesh attributes or materials: subdivision unavailable');
+   if(Object.keys(g.attributes).some(k=>!['position','normal','uv'].includes(k))||g.userData.sculptMask?.some(value=>value>0)||Array.isArray(obj.material))throw Error('Protected mesh attributes or materials: subdivision unavailable');
    const a=g.attributes.position,version=a.version,positions=[],indices=[],map=new Map(),remap=[],uvPositions=[],uvIndices=[],uvMap=new Map(),uvRemap=[],uv=g.attributes.uv;
    for(let j=0;j<a.count;j++){const p=[a.getX(j),a.getY(j),a.getZ(j)];const key=p.map(x=>Math.round(x*1e7)).join(',');if(!map.has(key)){map.set(key,positions.length/3);positions.push(...p);}remap.push(map.get(key));if(uv){const u=uv.getX(j),v=uv.getY(j),uk=key+','+u+','+v;if(!uvMap.has(uk)){uvMap.set(uk,uvPositions.length/3);uvPositions.push(u,v,0);}uvRemap.push(uvMap.get(uk));}}
    const count=g.index?.count??a.count;

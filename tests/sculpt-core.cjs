@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { chromium } = require('playwright');
+const { chromium, webkit } = require('playwright');
 
 async function routeDependencies(page) {
   const deps = process.env.KUMAR_QA_DEPS;
@@ -84,7 +84,8 @@ async function testResponsiveStrokes(browser, url) {
 }
 
 (async () => {
-  const browser = await chromium.launch({
+  const useWebKit = process.env.KUMAR_QA_BROWSER === 'webkit';
+  const browser = useWebKit ? await webkit.launch() : await chromium.launch({
     executablePath: process.env.KUMAR_QA_CHROMIUM || undefined,
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
   });
@@ -209,6 +210,12 @@ async function testResponsiveStrokes(browser, url) {
         name + ' pointer stroke should change the sphere density');
       assert(afterStroke.positions.every(Number.isFinite));
       assertClosedSurface(afterStroke);
+      if (name === 'brush') await page.evaluate(async () => {
+        const { edit } = window.KumarShapeBridge;
+        await edit.openSubdivide(1, true);
+        if (!edit.subdivisionPreview) throw Error('An unmasked sculpt should allow subdivision preview');
+        edit.cancelSubdivisionPreview();
+      });
       await page.evaluate(() => window.KumarShapeBridge.undo());
       assert.deepEqual(await getGeometry(), beforeStroke);
       await page.evaluate(() => window.KumarShapeBridge.redo());
@@ -217,6 +224,20 @@ async function testResponsiveStrokes(browser, url) {
       await page.evaluate(() => window.KumarShapeBridge.undo());
     }
     assert(new Set(Object.values(triangleCounts)).size > 1);
+    await page.evaluate(() => { document.querySelector('#refBrushMode').value = 'mask'; });
+    await page.mouse.move(pathStart.x, pathStart.y);
+    await page.mouse.down();
+    await page.mouse.move(pathStart.x + 15, pathStart.y, { steps: 6 });
+    await page.mouse.up();
+    assert(await page.evaluate(async () => {
+      const { edit } = window.KumarShapeBridge;
+      const geometry = edit.active().geometry;
+      if (!geometry.userData.sculptMask?.some(value => value > 0)) return false;
+      try { await edit.openSubdivide(1, true); } catch (error) {
+        return error.message.includes('Protected mesh') && edit.active().geometry === geometry;
+      }
+      return false;
+    }));
     const polygonCounts = await page.evaluate(async () => {
       const bridge = window.KumarShapeBridge, edit = bridge.edit;
       const count = () => new Set(edit.active().geometry.userData.polygons).size;
@@ -255,8 +276,8 @@ async function testResponsiveStrokes(browser, url) {
     });
     assert.equal(dense.triangles, 69120);
     assert.deepEqual(errors, []);
-    await testResponsiveStrokes(browser, url);
-    console.log(JSON.stringify({ browser: browser.version(), previewMs, dense, polygonCounts, trianglesBefore: beforeStroke.indices.length / 3, triangleCounts, pageErrors: errors.length }));
+    if (!useWebKit) await testResponsiveStrokes(browser, url);
+    console.log(JSON.stringify({ engine: useWebKit ? 'WebKit' : 'Chromium', browser: browser.version(), previewMs, dense, polygonCounts, trianglesBefore: beforeStroke.indices.length / 3, triangleCounts, pageErrors: errors.length }));
   } finally {
     await browser.close();
   }

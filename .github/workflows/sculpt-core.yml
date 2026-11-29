@@ -183,3 +183,25 @@ jobs:
           if git diff --cached --quiet; then exit 0; fi
           git commit -m "Publish tested OpenSubdiv WASM assets [skip ci]"
           git push origin HEAD:refs/heads/experimental/sculpt-core
+
+  webkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install browser and test dependencies
+        run: |
+          npm install --no-save playwright three@0.160.0 three-mesh-bvh@0.7.6 manifold-3d@3.5.5
+          npx playwright install --with-deps webkit
+      - name: Desktop WebKit browser integration test
+        env:
+          KUMAR_QA_BROWSER: webkit
+          KUMAR_QA_SCREENSHOT: opensubdiv-webkit.png
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          python3 -m http.server 8765 > /tmp/kumar-http.log 2>&1 &
+          KUMAR_QA_DEPS="$PWD/node_modules" node tests/sculpt-core.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opensubdiv-webkit-screenshot
+          path: opensubdiv-webkit.png
