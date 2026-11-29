@@ -348,9 +348,17 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
       node.classList.add('ks-stick-tight');
     }else node.classList.remove('ks-stick-tight');
     node.style.left=clamp(desiredX,minX,maxX)+'px';
+    // iPad Safari can have a smaller *visible* viewport than innerHeight.
+    // Place the entire stick inside the usable screen and above the timeline.
+    const visual=window.visualViewport;
+    const visibleTop=visual?visual.offsetTop:0;
+    const visibleBottom=visibleTop+(visual?visual.height:innerHeight);
+    const timeline=byId('ksProTimeline')?.getBoundingClientRect();
+    const bottomLimit=timeline&&timeline.top>visibleTop+100?Math.min(visibleBottom,timeline.top):visibleBottom;
+    const minY=visibleTop+8;
+    const maxY=Math.max(minY,bottomLimit-node.offsetHeight-10);
     const desiredY=(panel.y??defaultY)*Math.max(0,innerHeight-node.offsetHeight);
-    const maxY=Math.max(0,innerHeight-node.offsetHeight-6);
-    node.style.top=clamp(desiredY,0,maxY)+'px';
+    node.style.top=clamp(desiredY,minY,maxY)+'px';
   }
 
   function createPanel(key,label) {
@@ -866,6 +874,8 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
       if(settings.right)place('right');
     });observer.observe(inspectorNode);
   }
+  window.visualViewport?.addEventListener('resize',renderSettings);
+  window.visualViewport?.addEventListener('scroll',renderSettings);
   window.addEventListener('resize',renderSettings);
   let previousWorkspace=document.body.dataset.ksMode;
   new MutationObserver(()=>{
