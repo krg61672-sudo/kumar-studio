@@ -114,6 +114,31 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
   const launcher=makeButton('◉',header,()=>{options.hidden=!options.hidden;},
     'Virtual mouse and joystick settings');
   launcher.id='ksVirtualLauncher';
+  // Safari may start selecting text outside a joystick when a finger drifts.
+  // Block selection at document capture level only while touching virtual controls.
+  let virtualTouchPointers=new Set();
+  const withinVirtual=target=>target instanceof Element&&!!target.closest('.ks-virtual');
+  document.addEventListener('pointerdown',event=>{
+    if(event.pointerType==='touch'&&withinVirtual(event.target)){
+      virtualTouchPointers.add(event.pointerId);
+      try{window.getSelection()?.removeAllRanges();}catch{}
+    }
+  },true);
+  for(const type of ['pointerup','pointercancel'])document.addEventListener(type,event=>{
+    virtualTouchPointers.delete(event.pointerId);
+  },true);
+  document.addEventListener('selectstart',event=>{
+    if(virtualTouchPointers.size||withinVirtual(event.target))event.preventDefault();
+  },true);
+  document.addEventListener('contextmenu',event=>{
+    if(virtualTouchPointers.size||withinVirtual(event.target))event.preventDefault();
+  },true);
+  document.addEventListener('touchmove',event=>{
+    if(event.touches.length&&[...event.touches].some(t=>{
+      const element=document.elementFromPoint(t.clientX,t.clientY);
+      return withinVirtual(element);
+    })&&event.cancelable)event.preventDefault();
+  },{capture:true,passive:false});
   const status=document.createElement('div');
   status.setAttribute('role','status');
   const persist=()=>{try{localStorage.setItem(storageKey,JSON.stringify(settings));}catch{}};
@@ -473,6 +498,7 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
     const stick=sticks[key]={pad,thumb,pointer:null,x:0,y:0,fx:0,fy:0,blocked:false};
     pad.addEventListener('pointerdown',event=>{
       if (event.button!==0 || stick.pointer!==null) return;
+      event.preventDefault();
       stick.pointer=event.pointerId;stick.origin=[event.clientX,event.clientY];stick.blocked=false;
       stick.x=stick.y=stick.fx=stick.fy=0;
       thumb.style.transform='';
@@ -480,6 +506,7 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
     });
     pad.addEventListener('pointermove',event=>{
       if (stick.pointer!==event.pointerId) return;
+      event.preventDefault();
       const radius=Math.max(14,Math.min(pad.clientWidth,pad.clientHeight)*.4);
       let dx=(event.clientX-stick.origin[0])/radius,dy=(event.clientY-stick.origin[1])/radius;
       const length=Math.max(1,Math.hypot(dx,dy));dx/=length;dy/=length;
