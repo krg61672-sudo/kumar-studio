@@ -1,0 +1,135 @@
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { chromium } = require('playwright');
+
+(async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.KUMAR_QA_CHROMIUM || undefined,
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+  });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, ignoreHTTPSErrors: true });
+    const deps = process.env.KUMAR_QA_DEPS;
+    if (deps) await page.route('https://cdn.jsdelivr.net/npm/**', route => {
+      const match = new URL(route.request().url()).pathname.match(/^\/npm\/(three|three-mesh-bvh|manifold-3d)@[^/]+\/(.+)$/);
+      if (!match) return route.continue();
+      return route.fulfill({
+        path: path.join(deps, match[1], match[2]),
+        headers: { 'access-control-allow-origin': '*', 'content-type': match[2].endsWith('.wasm') ? 'application/wasm' : 'text/javascript' }
+      });
+    });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('requestfailed', request => console.log(request.url(), request.failure().errorText));
+    const url = process.env.KUMAR_QA_URL || 'http://127.0.0.1:8765/studio-v5.0.html';
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.KumarShapeBridge && document.querySelector('#refEditOn'), null, { timeout: 60000 });
+    if (process.env.KUMAR_QA_LIVE_ONLY) {
+      console.log('Live Studio initialized', await page.locator('#ksOpenSubdiv').count(), errors);
+      return;
+    }
+    const panel = page.locator('#ksOpenSubdiv');
+    await page.evaluate(async () => {
+      const { DataTexture } = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js');
+      const bridge = window.KumarShapeBridge;
+      bridge.add('sphere');
+      const sphere = bridge.edit.active();
+      const texture = new DataTexture(new Uint8Array([
+        245, 175, 65, 255, 43, 99, 160, 255,
+        43, 99, 160, 255, 245, 175, 65, 255
+      ]), 2, 2);
+      texture.needsUpdate = true;
+      sphere.material.map = texture;
+      window.sourceGeometry = sphere.geometry;
+    });
+    await panel.locator('summary').click();
+    await panel.locator('select').selectOption('2');
+    const worker = page.waitForEvent('worker');
+    const started = Date.now();
+    await panel.getByRole('button', { name: 'Preview', exact: true }).click();
+    assert.match((await worker).url(), /\/subdivision\/worker\.mjs$/);
+    await panel.getByRole('status').filter({ hasText: /^Preview:/ }).waitFor();
+    const previewMs = Date.now() - started;
+    assert(await page.evaluate(() => {
+      const { edit } = window.KumarShapeBridge;
+      const { ghost } = edit.subdivisionPreview;
+      const { position, uv } = ghost.geometry.attributes;
+      const seen = new Map();
+      let seam = false;
+      for (let i = 0; i < position.count; i++) {
+        const point = [position.getX(i), position.getY(i), position.getZ(i)].join(',');
+        const u = uv.getX(i);
+        if (seen.has(point) && Math.abs(seen.get(point) - u) > 0.5) seam = true;
+        seen.set(point, u);
+      }
+      return edit.active().geometry === window.sourceGeometry &&
+        ghost.material.map === edit.active().material.map && ghost.geometry.index &&
+        uv.count === position.count && seam;
+    }));
+    if (process.env.KUMAR_QA_SCREENSHOT) await page.screenshot({ path: process.env.KUMAR_QA_SCREENSHOT });
+    await panel.getByRole('button', { name: 'Cancel preview' }).click();
+    assert(await page.evaluate(() => window.KumarShapeBridge.edit.active().visible));
+    assert(await page.evaluate(async () => {
+      const { edit } = window.KumarShapeBridge;
+      const pending = edit.openSubdivide(2, true);
+      edit.cancelSubdivisionPreview();
+      try { await pending; } catch (error) { return error.name === 'AbortError' && !edit.subdivisionPreview && edit.active().visible; }
+      return false;
+    }));
+
+    await panel.getByRole('button', { name: 'Preview', exact: true }).click();
+    await panel.getByRole('status').filter({ hasText: /^Preview:/ }).waitFor();
+    assert(await page.evaluate(() => {
+      const bridge = window.KumarShapeBridge;
+      bridge.remove();
+      bridge.undo();
+      return bridge.edit.active().visible && !bridge.edit.subdivisionPreview;
+    }));
+    await panel.getByRole('button', { name: 'Apply subdivision' }).click();
+    await panel.getByRole('status').filter({ hasText: /^Applied:/ }).waitFor();
+    assert(await page.evaluate(() => {
+      const bridge = window.KumarShapeBridge;
+      const count = () => bridge.edit.active().geometry.attributes.position.count;
+      const after = count();
+      bridge.undo();
+      const before = count();
+      bridge.redo();
+      return after > before && count() === after;
+    }));
+    const pathStart = await page.evaluate(() => {
+      const bridge = window.KumarShapeBridge;
+      bridge.undo();
+      document.querySelector('#refEditOn').click();
+      document.querySelector('#refAutoDetail').click();
+      document.querySelector('#refBrushMode').value = 'inflate';
+      const { canvas, brushAt } = bridge.edit;
+      const bounds = canvas.getBoundingClientRect();
+      for (let y = bounds.top + 20; y < bounds.bottom - 20; y += 4) {
+        for (let x = bounds.left + 20; x < bounds.right - 20; x += 4) {
+          if ([0, 5, 10, 15].every(offset => document.elementFromPoint(x + offset, y) === canvas && brushAt(x + offset, y))) return { x, y };
+        }
+      }
+      throw Error('Could not find an unobstructed sculpt stroke on the sphere');
+    });
+    const getGeometry = () => page.evaluate(() => {
+      const geometry = window.KumarShapeBridge.edit.active().geometry;
+      return { positions: Array.from(geometry.attributes.position.array), indices: Array.from(geometry.index.array) };
+    });
+    const beforeStroke = await getGeometry();
+    await page.mouse.move(pathStart.x, pathStart.y);
+    await page.mouse.down();
+    await page.mouse.move(pathStart.x + 15, pathStart.y, { steps: 6 });
+    await page.mouse.up();
+    const afterStroke = await getGeometry();
+    assert(afterStroke.indices.length > beforeStroke.indices.length, 'Pointer stroke should refine the sphere');
+    assert(afterStroke.positions.every(Number.isFinite));
+    await page.evaluate(() => window.KumarShapeBridge.undo());
+    assert.deepEqual(await getGeometry(), beforeStroke);
+    await page.evaluate(() => window.KumarShapeBridge.redo());
+    assert.deepEqual(await getGeometry(), afterStroke);
+    assert.deepEqual(errors, []);
+    console.log(JSON.stringify({ browser: browser.version(), previewMs, trianglesBefore: beforeStroke.indices.length / 3, trianglesAfter: afterStroke.indices.length / 3, pageErrors: errors.length }));
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

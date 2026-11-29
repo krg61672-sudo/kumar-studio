@@ -2822,12 +2822,14 @@ function disposeModelingObjects(objects){
  }
 }
 function saveModelingHistory(){
+ window.KumarShapeBridge?.edit.cancelSubdivisionPreview();
  modelingUndo.push(captureModelingHistory());
  if(modelingUndo.length>30)disposeModelingObjects(modelingUndo.shift().objects);
  for(const state of modelingRedo.splice(0))disposeModelingObjects(state.objects);
 }
 function stepModelingHistory(from,to){
  if(!from.length)return false;
+ window.KumarShapeBridge?.edit.cancelSubdivisionPreview();
  to.push(captureModelingHistory());
  const {objects,active}=from.pop();
  disposeModelingObjects([...referenceShapeGroup.children]);
@@ -2925,7 +2927,7 @@ window.KumarShapeBridge={
  },
  activeIndex(){return referenceShapeGroup.children.indexOf(activeModelingBlock);},
  checkpoint:saveModelingHistory,
- setVisible(i,visible){const m=referenceShapeGroup.children[i];if(!m)return false;m.visible=!!visible;document.dispatchEvent(new Event('ks-modeling-selection'));return true;},
+ setVisible(i,visible){const m=referenceShapeGroup.children[i];if(!m)return false;this.edit.cancelSubdivisionPreview();m.visible=!!visible;document.dispatchEvent(new Event('ks-modeling-selection'));return true;},
  setOpacity(i,opacity){const m=referenceShapeGroup.children[i];if(!m)return false;m.userData.requestedOpacity=Math.max(.05,Math.min(1,Number(opacity)));return this.setDisplayMode(i,m.userData.displayMode||'solid');},
  setDisplayMode(i,mode){
   const m=referenceShapeGroup.children[i];if(!m||!['solid','transparent','wireframe','xray','ghost'].includes(mode))return false;
@@ -2969,22 +2971,82 @@ window.KumarShapeBridge={
    if(count%3||count*4**(level-1)>250000)throw Error('Subdivision exceeds safe mesh limit');
    for(let j=0;j<count;j+=3){const q=[0,1,2].map(k=>remap[g.index?g.index.getX(j+k):j+k]);if(new Set(q).size!==3)continue;indices.push(...q);if(uv)uvIndices.push(...[0,1,2].map(k=>uvRemap[g.index?g.index.getX(j+k):j+k]));}
    if(!indices.length)throw Error('No valid faces');
-   const {default:init}=await import('./experiments/subdivision/build/subdivision.mjs');
-   const m=await init(),vec=(T,arr)=>{const v=new T();for(const x of arr)v.push_back(x);return v;};
-   const p=vec(m.FloatVector,positions),c=vec(m.IntVector,Array(indices.length/3).fill(3)),i=vec(m.IntVector,indices);
-   let next;
-   try{const r=m.subdivide(p,c,i,level);try{
-    if(r.error)throw Error('OpenSubdiv rejected mesh: '+r.error);
-    const xyz=Array.from({length:r.positions.size()},(_,j)=>r.positions.get(j)),tri=[];
-    let offset=0;for(let f=0;f<r.counts.size();f++){const n=r.counts.get(f);for(let k=1;k<n-1;k++)tri.push(r.indices.get(offset),r.indices.get(offset+k),r.indices.get(offset+k+1));offset+=n;}
-    next=new THREE.BufferGeometry();next.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));next.setIndex(tri);next.computeVertexNormals();
-    if(uv){const up=vec(m.FloatVector,uvPositions),ui=vec(m.IntVector,uvIndices);try{const ur=m.subdivide(up,c,ui,level);try{if(ur.error||ur.counts.size()!==r.counts.size())throw Error('UV subdivision failed');const values=[];let off=0;for(let f=0;f<ur.counts.size();f++){const n=ur.counts.get(f);if(n!==r.counts.get(f))throw Error('UV topology mismatch');for(let k=1;k<n-1;k++)for(const j of [0,k,k+1]){const id=ur.indices.get(off+j);values.push(ur.positions.get(id*3),ur.positions.get(id*3+1));}off+=n;}const expanded=next.toNonIndexed();next.dispose();next=expanded;next.setAttribute('uv',new THREE.Float32BufferAttribute(values,2));}finally{ur.positions.delete();ur.counts.delete();ur.indices.delete();}}finally{up.delete();ui.delete();}}next.computeBoundingBox();next.computeBoundingSphere();
-   }finally{r.positions.delete();r.counts.delete();r.indices.delete();}}finally{p.delete();c.delete();i.delete();}
-   if(activeModelingBlock!==obj||obj.geometry!==g||a.version!==version){next.dispose();throw Error('Mesh changed during subdivision');}
+   const worker=new Worker(new URL('./experiments/subdivision/worker.mjs',import.meta.url),{type:'module'});
+   const result=await new Promise((resolve,reject)=>{
+    this.subdivisionJob={worker,reject};
+    worker.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);
+    worker.onerror=()=>reject(Error('Could not run OpenSubdiv worker'));
+    worker.onmessageerror=()=>reject(Error('Could not read OpenSubdiv result'));
+    const input={
+     positions:Float32Array.from(positions),indices:Int32Array.from(indices),
+     uvPositions:Float32Array.from(uvPositions),uvIndices:Int32Array.from(uvIndices),level
+    };
+    worker.postMessage(input,[input.positions.buffer,input.indices.buffer,input.uvPositions.buffer,input.uvIndices.buffer]);
+   }).finally(()=>{
+    worker.terminate();
+    if(this.subdivisionJob?.worker===worker)this.subdivisionJob=null;
+   });
+   if(activeModelingBlock!==obj||obj.geometry!==g||a.version!==version)throw Error('Mesh changed during subdivision');
+   const {mesh,texture}=result,tri=[],tex=[],splitPositions=[],splitVertices=new Map();
+   const renderVertex=corner=>{
+    const positionId=mesh.indices[corner];
+    if(!texture)return positionId;
+    const uvId=texture.indices[corner],key=positionId+','+uvId;
+    if(!splitVertices.has(key)){
+     splitVertices.set(key,splitPositions.length/3);
+     splitPositions.push(...mesh.positions.subarray(positionId*3,positionId*3+3));
+     tex.push(texture.positions[uvId*3],texture.positions[uvId*3+1]);
+    }
+    return splitVertices.get(key);
+   };
+   const smoothTriangles=[];
+   let offset=0;
+   for(let f=0;f<mesh.counts.length;f++){
+    const n=mesh.counts[f];
+    if(texture&&(texture.counts.length!==mesh.counts.length||texture.counts[f]!==n))throw Error('UV topology mismatch');
+    for(let k=1;k<n-1;k++)for(const corner of [offset,offset+k,offset+k+1]){
+     smoothTriangles.push(mesh.indices[corner]);
+     if(texture)tri.push(renderVertex(corner));
+    }
+    offset+=n;
+   }
+   const smooth=new THREE.BufferGeometry();
+   smooth.setAttribute('position',new THREE.BufferAttribute(mesh.positions,3));
+   smooth.setIndex(smoothTriangles);
+   smooth.computeVertexNormals();
+   let next=smooth;
+   if(texture){
+    const splitNormals=new Float32Array(splitPositions.length);
+    for(const [key,id] of splitVertices){
+     const positionId=Number.parseInt(key,10);
+     splitNormals.set(smooth.attributes.normal.array.subarray(positionId*3,positionId*3+3),id*3);
+    }
+    next=new THREE.BufferGeometry();
+    next.setAttribute('position',new THREE.Float32BufferAttribute(splitPositions,3));
+    next.setAttribute('normal',new THREE.BufferAttribute(splitNormals,3));
+    next.setAttribute('uv',new THREE.Float32BufferAttribute(tex,2));
+    next.setIndex(tri);
+    smooth.dispose();
+   }
+   next.computeBoundingBox();
+   next.computeBoundingSphere();
    if(preview){const ghost=new THREE.Mesh(next,obj.material);ghost.name='OpenSubdiv preview';ghost.position.copy(obj.position);ghost.quaternion.copy(obj.quaternion);ghost.scale.copy(obj.scale);scene.add(ghost);this.subdivisionPreview={obj,ghost,visible:obj.visible};obj.visible=false;return next.attributes.position.count;}
    saveModelingHistory();obj.geometry=next;g.dispose();document.dispatchEvent(new Event('ks-modeling-geometry'));return next.attributes.position.count;
   },
-  cancelSubdivisionPreview(){const p=this.subdivisionPreview;if(!p)return;this.subdivisionPreview=null;p.obj.visible=p.visible;p.ghost.removeFromParent();p.ghost.geometry.dispose();},
+  cancelSubdivisionPreview(){
+   const job=this.subdivisionJob;
+   if(job){
+    this.subdivisionJob=null;
+    job.worker.terminate();
+    job.reject(new DOMException('Subdivision cancelled','AbortError'));
+   }
+   const preview=this.subdivisionPreview;
+   if(!preview)return;
+   this.subdivisionPreview=null;
+   preview.obj.visible=preview.visible;
+   preview.ghost.removeFromParent();
+   preview.ghost.geometry.dispose();
+  },
   collapseLocal(center,radius,target,record=true){
    const obj=activeModelingBlock,g=obj?.geometry,a=g?.attributes.position;
    if(!a||!g.index||obj.isSkinnedMesh||Object.keys(g.morphAttributes).length||Object.keys(g.attributes).some(k=>!['position','normal','uv'].includes(k))||Array.isArray(obj.material)||g.index.count>90000||!center.every(Number.isFinite)||!(radius>0&&target>0))return false;
@@ -2997,7 +3059,18 @@ window.KumarShapeBridge={
    let chosen=null;
    for(const [e,n] of edges){if(n!==2)continue;const [i,j]=e.split(',').map(Number);if(boundary.has(i)||boundary.has(j))continue;const m=pts[i].map((x,k)=>(x+pts[j][k])/2);if(Math.hypot(...m.map((x,k)=>x-center[k]))>radius||Math.hypot(...pts[i].map((x,k)=>x-pts[j][k]))>=target)continue;
     if([...neighbors[i]].filter(k=>neighbors[j].has(k)).length!==2)continue;
-    let valid=true;for(const f of faces){if(!f.includes(i)&&!f.includes(j))continue;if(f.includes(i)&&f.includes(j))continue;const before=normal(f),after=normal(f,f.includes(i)?i:j,m);if(Math.hypot(...after)<1e-12||before.reduce((z,x,k)=>z+x*after[k],0)<=0){valid=false;break;}}
+    const survivingFaces=new Set();
+    let valid=true;
+    for(const f of faces){
+     if(!f.includes(i)&&!f.includes(j))continue;
+     if(f.includes(i)&&f.includes(j))continue;
+     const faceKey=f.filter(k=>k!==i&&k!==j).sort((a,b)=>a-b).join(',');
+     const before=normal(f),after=normal(f,f.includes(i)?i:j,m);
+     if(survivingFaces.has(faceKey)||Math.hypot(...after)<1e-12||before.reduce((z,x,k)=>z+x*after[k],0)<=0){
+      valid=false;break;
+     }
+     survivingFaces.add(faceKey);
+    }
     if(valid){chosen={i,j,m};break;}
    }
    if(!chosen)return false;const {i,j,m}=chosen;pts[i]=m;const out=faces.map(f=>f.map(k=>k===j?i:k)).filter(f=>new Set(f).size===3),used=[...new Set(out.flat())],map=new Map(used.map((k,h)=>[k,h])),next=new THREE.BufferGeometry();
@@ -3270,10 +3343,10 @@ document.addEventListener('DOMContentLoaded',()=>{
  const panel=document.createElement('details');panel.id='ksOpenSubdiv';panel.innerHTML='<summary>OpenSubdiv (experimental)</summary><p>Static mesh. Preview leaves original geometry unchanged; UV islands are subdivided separately.</p><label>Level <select><option>1</option><option>2</option><option>3</option><option>4</option></select></label><button type="button">Apply subdivision</button><button type="button" data-preview>Preview</button><button type="button" data-cancel>Cancel preview</button><p role="status"></p>';
  const host=document.querySelector('#ksInspector aside')||document.querySelector('main aside');if(!host)return;host.append(panel);
  const b=panel.querySelector('button'),out=panel.querySelector('[role=status]');
- panel.querySelector('[data-preview]').onclick=async()=>{try{out.textContent='Preview: '+await window.KumarShapeBridge.edit.openSubdivide(Number(panel.querySelector('select').value),true)+' vertices';}catch(e){out.textContent=e.message;}};
+ panel.querySelector('[data-preview]').onclick=async()=>{try{out.textContent='Preview: '+await window.KumarShapeBridge.edit.openSubdivide(Number(panel.querySelector('select').value),true)+' vertices';}catch(e){if(e.name!=='AbortError')out.textContent=e.message;}};
  panel.querySelector('[data-cancel]').onclick=()=>{window.KumarShapeBridge.edit.cancelSubdivisionPreview();out.textContent='Original restored';};
  for(const event of ['ks-modeling-selection','ks-modeling-geometry'])document.addEventListener(event,()=>window.KumarShapeBridge?.edit.cancelSubdivisionPreview());
- b.onclick=async()=>{b.disabled=true;try{const n=await window.KumarShapeBridge.edit.openSubdivide(Number(panel.querySelector('select').value));out.textContent='Applied: '+n+' vertices';}catch(e){out.textContent=e.message;}finally{b.disabled=false;}};
+ b.onclick=async()=>{b.disabled=true;try{const n=await window.KumarShapeBridge.edit.openSubdivide(Number(panel.querySelector('select').value));out.textContent='Applied: '+n+' vertices';}catch(e){if(e.name!=='AbortError')out.textContent=e.message;}finally{b.disabled=false;}};
 });
 </script>
 </body>

@@ -87,7 +87,7 @@ jobs:
           node test.mjs
       - name: Browser integration test
         run: |
-          npm install --no-save playwright
+          npm install --no-save playwright three@0.160.0 three-mesh-bvh@0.7.6 manifold-3d@3.5.5
           npx playwright install --with-deps chromium
           python3 -m http.server 8765 > /tmp/kumar-http.log 2>&1 &
           cat > browser-test.cjs <<'EOF'
@@ -159,10 +159,13 @@ jobs:
           })().catch(e=>{console.error(e);process.exitCode=1});
           EOF
           node browser-test.cjs
+          KUMAR_QA_DEPS="$PWD/node_modules" KUMAR_QA_SCREENSHOT=opensubdiv-sphere.png node tests/sculpt-core.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: opensubdiv-browser-screenshot
-          path: opensubdiv-browser.png
+          path: |
+            opensubdiv-browser.png
+            opensubdiv-sphere.png
       - uses: actions/upload-artifact@v4
         with:
           name: subdivision-wasm
