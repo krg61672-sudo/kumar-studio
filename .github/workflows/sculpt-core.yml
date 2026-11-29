@@ -102,7 +102,16 @@ jobs:
               const result=await page.evaluate(async()=>{
                 const b=window.KumarShapeBridge;b.add('box');
                 const before=b.edit.active().geometry.attributes.position.count;
+                const original=b.edit.active().geometry;
+                const originalUV=Array.from(original.attributes.uv.array);
+                await b.edit.openSubdivide(2,true);
+                const preview=b.edit.subdivisionPreview;
+                if(!preview||b.edit.active().geometry!==original||b.edit.active().visible||!preview.ghost.geometry.attributes.uv)throw Error('Preview failed');
+                b.edit.cancelSubdivisionPreview();
+                if(!b.edit.active().visible||b.edit.active().geometry!==original||JSON.stringify(Array.from(original.attributes.uv.array))!==JSON.stringify(originalUV))throw Error('Preview mutated original');
                 const after=await b.edit.openSubdivide(2);
+                const uv=b.edit.active().geometry.attributes.uv;
+                if(!uv||uv.count!==after||!Array.from(uv.array).every(x=>Number.isFinite(x)&&x>=-1e-6&&x<=1+1e-6))throw Error('UV refinement failed');
                 const finite=Array.from(b.edit.active().geometry.attributes.position.array).every(Number.isFinite);
                 b.undo();const restored=b.edit.active().geometry.attributes.position.count;
                 b.redo();const redone=b.edit.active().geometry.attributes.position.count;
