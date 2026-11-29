@@ -572,6 +572,16 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
   const cameraMode=selectControl(left,'Camera joystick mode',[
     ['orbit','Orbit'],['pan','Pan'],['zoom','Zoom']
   ],settings.cameraMode,value=>{stopStick('left');settings.cameraMode=value;persist();});
+  const quickCamera=row(left);quickCamera.classList.add('ks-joystick-quick');
+  const cameraButtons=[];
+  for(const [value,label] of [['orbit','Orbit'],['pan','Pan'],['zoom','Zoom']]){
+    const b=makeButton(label,quickCamera,()=>{
+      stopStick('left');settings.cameraMode=value;cameraMode.value=value;persist();
+      cameraButtons.forEach(node=>node.setAttribute('aria-pressed',String(node.dataset.camera===value)));
+    },'Left joystick: '+label);
+    b.dataset.camera=value;cameraButtons.push(b);
+  }
+  cameraButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.camera===settings.cameraMode)));
   addStick('left',left);
   const right=createPanel('right','Editing stick');
   const editMode=selectControl(right,'Editing joystick mode',[
@@ -581,6 +591,27 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
   const axis=selectControl(right,'Joystick axis lock',[
     ['free','Free axes'],['x','Lock X'],['y','Lock Y'],['z','Lock Z']
   ],settings.axis,value=>{stopStick('right');settings.axis=value;persist();});
+  // Direct-access editing controls: no need to reopen settings during sculpting.
+  const quickModes=row(right);quickModes.classList.add('ks-joystick-quick');
+  const quickModeButtons=[];
+  for(const [value,label] of [['move','Move'],['rotate','Rotate'],['scale','Scale'],['sculpt','Sculpt'],['joint','Joint'],['pose','Pose'],['animation','Time']]){
+    const b=makeButton(label,quickModes,()=>{
+      stopStick('right');settings.editMode=value;editMode.value=value;persist();
+      quickModeButtons.forEach(node=>node.setAttribute('aria-pressed',String(node.dataset.mode===value)));
+    },'Right joystick: '+label);
+    b.dataset.mode=value;quickModeButtons.push(b);
+  }
+  const quickAxes=row(right);quickAxes.classList.add('ks-joystick-quick');
+  const quickAxisButtons=[];
+  for(const [value,label] of [['free','XYZ'],['x','X'],['y','Y'],['z','Z']]){
+    const b=makeButton(label,quickAxes,()=>{
+      stopStick('right');settings.axis=value;axis.value=value;persist();
+      quickAxisButtons.forEach(node=>node.setAttribute('aria-pressed',String(node.dataset.axis===value)));
+    },'Editing axis '+label);
+    b.dataset.axis=value;quickAxisButtons.push(b);
+  }
+  quickModeButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===settings.editMode)));
+  quickAxisButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.axis===settings.axis)));
   addStick('right',right);
   const feedback=document.createElement('output');feedback.className='ks-virtual-feedback';
   feedback.setAttribute('aria-live','polite');
@@ -602,6 +633,16 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
     cancelAnimationFrame(frame);frame=0;lastFrame=0;
   }
 
+  // One-tap dual-joystick mode; native viewport gestures remain locked while
+  // the left stick still moves the camera explicitly.
+  const dualButton=makeButton('🎮 Dual Joystick Editing',header,()=>{
+    settings.left=true;settings.right=true;settings.mouse=false;
+    stopPanel('mouse');renderSettings();persist();
+    const lock=document.getElementById('ksCameraLockButton');
+    if(lock&&lock.getAttribute('aria-pressed')!=='true')lock.click();
+    status.textContent='Dual joystick active: left camera, right editing; touch orbit locked.';
+  },'Enable left camera and right editing joysticks');
+  dualButton.id='ksDualJoystickButton';
   const heading=document.createElement('h2');heading.textContent='Virtual controls';options.append(heading);
   makeButton('Close',options,()=>{options.hidden=true;},'Close virtual controls settings');
   function field(parent,label,element) {
