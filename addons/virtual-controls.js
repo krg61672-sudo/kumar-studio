@@ -330,13 +330,21 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
   const pad=document.createElement('div');
   pad.className='ks-pad';pad.textContent='Touchpad';pad.setAttribute('aria-label','Virtual mouse touchpad');
   mouse.append(pad);
+  // Safari may initiate native text selection/long-press callouts during a touchpad drag.
+  // Cancel those browser defaults without blocking the synthetic virtual cursor.
+  pad.addEventListener('contextmenu',event=>event.preventDefault());
+  pad.addEventListener('selectstart',event=>event.preventDefault());
+  pad.addEventListener('touchstart',event=>event.preventDefault(),{passive:false});
+  pad.addEventListener('touchmove',event=>event.preventDefault(),{passive:false});
   pad.addEventListener('pointerdown',event=>{
     if (event.button!==0 || padPointer) return;
+    event.preventDefault();
     padPointer={id:event.pointerId,x:event.clientX,y:event.clientY,t:performance.now()};
     pad.setPointerCapture(event.pointerId);
   });
   pad.addEventListener('pointermove',event=>{
     if (padPointer?.id!==event.pointerId) return;
+    event.preventDefault();
     const now=performance.now();
     const dx=event.clientX-padPointer.x,dy=event.clientY-padPointer.y;
     const acceleration=1+settings.acceleration*Math.min(2,Math.hypot(dx,dy)/Math.max(8,now-padPointer.t));
