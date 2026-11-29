@@ -204,7 +204,7 @@ const root='https://raw.githubusercontent.com/makehumancommunity/makehuman/maste
 const api='https://api.github.com/repos/makehumancommunity/makehuman/contents/makehuman/data/targets/';
 
 const scene=new THREE.Scene();
-scene.background=new THREE.Color(0x292b30);
+scene.background=new THREE.Color(0xffffff);
 const camera=new THREE.PerspectiveCamera(40,1,.01,100);
 camera.position.set(0,1.15,3.6);
 
@@ -304,7 +304,7 @@ scene.add(grid);
 const viewportAxes=new THREE.AxesHelper(2);viewportAxes.visible=false;scene.add(viewportAxes);
 let transparentViewport=false;
 function viewportBackground(stage=false){
- scene.background=transparentViewport?null:new THREE.Color(stage?0x84939e:0x292b30);
+ scene.background=transparentViewport?null:new THREE.Color(0xffffff);
  renderer.setClearAlpha(transparentViewport?0:1);
 }
 function mountViewportSettings(){
