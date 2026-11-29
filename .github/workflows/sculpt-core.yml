@@ -124,6 +124,17 @@ jobs:
                 b.undo();
                 if((b.edit.active().geometry.index?.count??b.edit.active().geometry.attributes.position.count)!==count)throw Error('Local undo failed');
                 console.log('PASS local refinement',count,total);
+                b.add('sphere');
+                const sphere=b.edit.active().geometry,sa=sphere.attributes.position;
+                const oldCount=sphere.index.count;
+                let collapsed=false;
+                for(let i=0;i<sa.count&&!collapsed;i+=Math.max(1,Math.floor(sa.count/30)))collapsed=b.edit.collapseLocal([sa.getX(i),sa.getY(i),sa.getZ(i)],.3,.15);
+                if(!collapsed)throw Error('No safe sphere edge collapsed');
+                const reduced=b.edit.active().geometry;
+                if(reduced.index.count!==oldCount-6||reduced.attributes.uv.count!==reduced.attributes.position.count)throw Error('Collapse topology mismatch');
+                b.undo();
+                if(b.edit.active().geometry.index.count!==oldCount)throw Error('Collapse undo failed');
+
                 b.add('box');
                 const original=b.edit.active().geometry;
                 const originalUV=Array.from(original.attributes.uv.array);
