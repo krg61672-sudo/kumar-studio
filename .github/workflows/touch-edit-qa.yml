@@ -8,6 +8,7 @@ on:
       - 'addons/professional-shell.js'
       - 'studio-v5.0.html'
       - 'tests/virtual-controls.cjs'
+      - 'tests/natural-movement.cjs'
       - '.github/workflows/touch-edit-qa.yml'
 permissions:
   contents: read
