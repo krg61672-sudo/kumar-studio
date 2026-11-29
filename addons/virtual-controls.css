@@ -70,3 +70,12 @@
 .ks-virtual .ks-joystick-quick button{flex:1 1 30%;min-width:0;min-height:32px;font-size:11px;font-weight:600;padding:3px}
 .ks-virtual .ks-joystick-quick button[aria-pressed=true]{background:#7652ac;border-color:#d7b7ff;color:#fff}
 #ksDualJoystickButton{width:auto!important;min-width:42px!important;max-width:150px!important;padding:4px 8px!important;font-size:11px!important;white-space:normal!important;background:#503b75!important;border:1px solid #b59bdc!important}
+
+/* iPad Safari: suppress native text selection across non-editable Studio UI. */
+body.ks-pro,body.ks-pro button,body.ks-pro label,body.ks-pro summary,body.ks-pro nav,body.ks-pro #ksInspector,body.ks-pro #ksInspector *{
+  -webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important;
+}
+body.ks-pro input,body.ks-pro textarea,body.ks-pro [contenteditable=true]{
+  -webkit-user-select:text!important;user-select:text!important;-webkit-touch-callout:default!important;
+}
+.ks-virtual .ks-pad,.ks-virtual header,.ks-virtual .ks-joystick-quick{touch-action:none;-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}
