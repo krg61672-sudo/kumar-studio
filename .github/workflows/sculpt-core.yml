@@ -42,6 +42,45 @@ jobs:
           }
           p.delete();c.delete();i.delete();
           console.log('PASS: actual WASM subdivision, levels 1–3');
+          const cubeP=[-1,-1,-1,1,-1,-1,1,1,-1,-1,1,-1,-1,-1,1,1,-1,1,1,1,1,-1,1,1];
+          const cubeI=[3,2,1,0,4,5,6,7,0,1,5,4,1,2,6,5,2,3,7,6,3,0,4,7];
+          function closedTest(name,positions,indices,levels){
+            const p=vec(m.FloatVector,positions),c=vec(m.IntVector,Array(indices.length/4).fill(4)),i=vec(m.IntVector,indices);
+            try{for(const level of levels){
+              const start=performance.now(),r=m.subdivide(p,c,i,level);
+              try{
+                assert.equal(r.error,0);
+                const F=r.counts.size(),V=r.positions.size()/3;
+                assert.equal(F,indices.length/4*4**level);
+                assert.equal(r.indices.size(),4*F);
+                const xyz=Array.from({length:V*3},(_,j)=>r.positions.get(j));
+                assert(xyz.every(Number.isFinite));
+                const edges=new Map();
+                for(let f=0;f<F;f++){
+                  assert.equal(r.counts.get(f),4);
+                  const q=Array.from({length:4},(_,j)=>r.indices.get(4*f+j));
+                  assert.equal(new Set(q).size,4);
+                  for(let j=0;j<4;j++){
+                    const a=q[j],b=q[(j+1)%4];assert(a>=0&&a<V&&b>=0&&b<V);
+                    const key=[Math.min(a,b),Math.max(a,b)].join(':');
+                    const e=edges.get(key)||[0,0];e[0]++;e[1]+=a<b?1:-1;edges.set(key,e);
+                  }
+                  const u=[0,1,2].map(k=>xyz[3*q[1]+k]-xyz[3*q[0]+k]),v=[0,1,2].map(k=>xyz[3*q[3]+k]-xyz[3*q[0]+k]);
+                  assert(Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])>1e-12);
+                }
+                assert([...edges.values()].every(e=>e[0]===2&&e[1]===0));
+                assert.equal(V-edges.size+F,2);
+                console.log(name,level,{V,F,ms:performance.now()-start});
+                if(name==='cube'&&level===1)assert(xyz.some(x=>Math.abs(Math.abs(x)-5/9)<1e-5));
+                if(name==='cube')globalThis.cubeResult={xyz,indices:Array.from({length:4*F},(_,j)=>r.indices.get(j))};
+              }finally{r.positions.delete();r.counts.delete();r.indices.delete();}
+            }}finally{p.delete();c.delete();i.delete();}
+          }
+          closedTest('cube',cubeP,cubeI,[1,2,3,4]);
+          const dense=globalThis.cubeResult;
+          for(let j=0;j<dense.xyz.length;j+=3){const n=Math.hypot(...dense.xyz.slice(j,j+3));for(let k=0;k<3;k++)dense.xyz[j+k]/=n;}
+          closedTest('quad sphere',dense.xyz,dense.indices,[1,2]);
+          console.log('PASS: closed mesh connectivity, winding, nondegenerate faces and dense sphere');
           EOF
           node test.mjs
       - uses: actions/upload-artifact@v4
