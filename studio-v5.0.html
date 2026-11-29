@@ -2969,7 +2969,8 @@ window.KumarShapeBridge={
    for(let j=0;j<a.count;j++){const p=[a.getX(j),a.getY(j),a.getZ(j)];const key=p.map(x=>Math.round(x*1e7)).join(',');if(!map.has(key)){map.set(key,positions.length/3);positions.push(...p);}remap.push(map.get(key));if(uv){const u=uv.getX(j),v=uv.getY(j),uk=key+','+u+','+v;if(!uvMap.has(uk)){uvMap.set(uk,uvPositions.length/3);uvPositions.push(u,v,0);}uvRemap.push(uvMap.get(uk));}}
    const count=g.index?.count??a.count;
    if(count%3||count*4**(level-1)>250000)throw Error('Subdivision exceeds safe mesh limit');
-   for(let j=0;j<count;j+=3){const q=[0,1,2].map(k=>remap[g.index?g.index.getX(j+k):j+k]);if(new Set(q).size!==3)continue;indices.push(...q);if(uv)uvIndices.push(...[0,1,2].map(k=>uvRemap[g.index?g.index.getX(j+k):j+k]));}
+   const polygons=[];
+   for(let j=0;j<count;j+=3){const q=[0,1,2].map(k=>remap[g.index?g.index.getX(j+k):j+k]);if(new Set(q).size!==3)continue;polygons.push(g.userData.polygons?.[j/3]??(g.type==='BoxGeometry'&&count===36?Math.floor(j/6):null));indices.push(...q);if(uv)uvIndices.push(...[0,1,2].map(k=>uvRemap[g.index?g.index.getX(j+k):j+k]));}
    if(!indices.length)throw Error('No valid faces');
    const worker=new Worker(new URL('./experiments/subdivision/worker.mjs',import.meta.url),{type:'module'});
    const result=await new Promise((resolve,reject)=>{
@@ -2979,7 +2980,7 @@ window.KumarShapeBridge={
     worker.onmessageerror=()=>reject(Error('Could not read OpenSubdiv result'));
     const input={
      positions:Float32Array.from(positions),indices:Int32Array.from(indices),
-     uvPositions:Float32Array.from(uvPositions),uvIndices:Int32Array.from(uvIndices),level
+     uvPositions:Float32Array.from(uvPositions),uvIndices:Int32Array.from(uvIndices),polygons,level
     };
     worker.postMessage(input,[input.positions.buffer,input.indices.buffer,input.uvPositions.buffer,input.uvIndices.buffer]);
    }).finally(()=>{
@@ -2999,7 +3000,7 @@ window.KumarShapeBridge={
     }
     return splitVertices.get(key);
    };
-   const smoothTriangles=[];
+   const smoothTriangles=[],refinedPolygons=[];
    let offset=0;
    for(let f=0;f<mesh.counts.length;f++){
     const n=mesh.counts[f];
@@ -3008,6 +3009,7 @@ window.KumarShapeBridge={
      smoothTriangles.push(mesh.indices[corner]);
      if(texture)tri.push(renderVertex(corner));
     }
+    for(let k=1;k<n-1;k++)refinedPolygons.push(f);
     offset+=n;
    }
    const smooth=new THREE.BufferGeometry();
@@ -3028,6 +3030,7 @@ window.KumarShapeBridge={
     next.setIndex(tri);
     smooth.dispose();
    }
+   next.userData.polygons=refinedPolygons;
    next.computeBoundingBox();
    next.computeBoundingSphere();
    if(preview){const ghost=new THREE.Mesh(next,obj.material);ghost.name='OpenSubdiv preview';ghost.position.copy(obj.position);ghost.quaternion.copy(obj.quaternion);ghost.scale.copy(obj.scale);scene.add(ghost);this.subdivisionPreview={obj,ghost,visible:obj.visible};obj.visible=false;return next.attributes.position.count;}

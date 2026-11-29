@@ -10,11 +10,17 @@
 - Collapse rejects duplicate surviving triangles, including the tetrahedral edge case.
 - Chromium 158 software WebGL, desktop 1280 × 800, checked the worker, textured sphere seam, preview cancellation, deletion/Undo visibility, Apply/Undo/Redo and a real pointer sculpt stroke. Preview completion took 231 ms from the start of the automated click through the UI result, including automation overhead. The pointer stroke changed 720 triangles to 1,358, with exact buffer restoration on Undo and Redo. There were no uncaught page errors. Browser dependencies were pinned local mirrors of the published CDN versions. The workflow captures the actual sphere preview as an artifact.
 
+## Polygon follow-up
+
+The worker rebuilds closed polygon boundaries from the modeling editor's explicit face IDs and uses six quad faces for the built-in box. Refined quads retain IDs for later editing and subdivision. Untagged imports use their triangle topology. Groups with invalid boundaries or internal UV seams are rejected before the source mesh changes.
+
+Chromium 158 confirmed a built-in box produces 24 quads at level 1 and 96 after applying level 1 again. The first-level corner matched the expected Catmull–Clark position. A tagged pentagon produced five quads. The textured-sphere and pointer-stroke regressions passed again with zero uncaught page errors. GitHub Actions run 46229706344 passed the preceding worker commit. The public Studio shell opened, while the cloud browser reported a WebGL initialization failure.
+
 ## Release checklist still open
 
 | Area | Next acceptance gate |
 | --- | --- |
-| OpenSubdiv | Preserve source polygon connectivity through editing and subdivision; support independent viewport/render levels, persistent modifier stack, boundary options and weighted creases; profile dense geometry and test textured humans and creatures. Current render integration supplies triangles to the kernel. |
+| OpenSubdiv | Verify polygon metadata across remaining edit tools, save/restore and supported imports. Add independent viewport/render levels, persistent modifier stack, boundary options and weighted creases. Profile dense geometry and test textured humans and creatures. |
 | Dyntopo | Test collapse during pointer strokes and validate winding and manifold links. Add edge flipping, detail modes, symmetry-aware topology, masks and hidden-region protection. Profile dense strokes and test UV seams. |
 | Sculpt and multires | Verify existing brushes, then complete the missing tools, spacing, stabilization, acceleration, face sets, editable subdivision levels, detail transfer, save/restore and baking. Test manual anatomy and creature sculpting. |
 | Modeling and textures | Inventory current edit tools and modifiers, then verify topology, precision, retopology, material assignments, UV editing, painting and map preservation. Use front/side/back references in the manual character workflow. |

@@ -127,8 +127,34 @@ const { chromium } = require('playwright');
     assert.deepEqual(await getGeometry(), beforeStroke);
     await page.evaluate(() => window.KumarShapeBridge.redo());
     assert.deepEqual(await getGeometry(), afterStroke);
+    const polygonCounts = await page.evaluate(async () => {
+      const bridge = window.KumarShapeBridge, edit = bridge.edit;
+      const count = () => new Set(edit.active().geometry.userData.polygons).size;
+      bridge.add('box');
+      await edit.openSubdivide(1);
+      const cube = count();
+      const cubeGeometry = edit.active().geometry;
+      const corner = Math.fround(0.175 * 5 / 9);
+      const catmullClarkCorner = Array.from(cubeGeometry.attributes.position.array)
+        .some(position => Math.abs(Math.abs(position) - corner) < 1e-6);
+      await edit.openSubdivide(1);
+      const secondLevel = count();
+      const { BufferGeometry, Float32BufferAttribute } = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js');
+      const pentagon = new BufferGeometry();
+      pentagon.setAttribute('position', new Float32BufferAttribute([
+        0, 1, 0, -1, 0, 0, -0.5, -1, 0, 0.5, -1, 0, 1, 0, 0
+      ], 3));
+      pentagon.setIndex([0, 1, 2, 0, 2, 3, 0, 3, 4]);
+      pentagon.userData.polygons = [0, 0, 0];
+      bridge.add('box');
+      edit.active().geometry.dispose();
+      edit.active().geometry = pentagon;
+      await edit.openSubdivide(1);
+      return { cube, secondLevel, pentagon: count(), catmullClarkCorner };
+    });
+    assert.deepEqual(polygonCounts, { cube: 24, secondLevel: 96, pentagon: 5, catmullClarkCorner: true });
     assert.deepEqual(errors, []);
-    console.log(JSON.stringify({ browser: browser.version(), previewMs, trianglesBefore: beforeStroke.indices.length / 3, trianglesAfter: afterStroke.indices.length / 3, pageErrors: errors.length }));
+    console.log(JSON.stringify({ browser: browser.version(), previewMs, polygonCounts, trianglesBefore: beforeStroke.indices.length / 3, trianglesAfter: afterStroke.indices.length / 3, pageErrors: errors.length }));
   } finally {
     await browser.close();
   }
