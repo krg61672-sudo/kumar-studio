@@ -712,13 +712,20 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
 
   // One-tap dual-joystick mode; native viewport gestures remain locked while
   // the left stick still moves the camera explicitly.
-  const dualButton=makeButton('🎮 Dual Joystick Editing',header,()=>{
-    settings.left=true;settings.right=true;settings.mouse=false;
-    stopPanel('mouse');renderSettings();persist();
-    const lock=document.getElementById('ksCameraLockButton');
-    if(lock&&lock.getAttribute('aria-pressed')!=='true')lock.click();
-    status.textContent='Dual joystick active: left camera, right editing; touch orbit locked.';
-  },'Enable left camera and right editing joysticks');
+  const dualButton=makeButton('🎮 Dual Joystick OFF',header,()=>{
+    const enable=!(settings.left&&settings.right);
+    if(enable){
+      settings.left=true;settings.right=true;settings.mouse=false;
+      stopPanel('mouse');
+      const lock=document.getElementById('ksCameraLockButton');
+      if(lock&&lock.getAttribute('aria-pressed')!=='true')lock.click();
+    }else{
+      stopStick('left');stopStick('right');
+      settings.left=false;settings.right=false;
+    }
+    renderSettings();persist();
+    status.textContent=enable?'Dual joystick ON: left camera, right editing.':'Dual joystick OFF.';
+  },'Turn both joysticks on or off');
   dualButton.id='ksDualJoystickButton';
   const heading=document.createElement('h2');heading.textContent='Virtual controls';options.append(heading);
   makeButton('Close',options,()=>{options.hidden=true;},'Close virtual controls settings');
@@ -824,6 +831,10 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
     fineButton.setAttribute('aria-pressed',String(settings.precisionEnabled));
     boostButton.setAttribute('aria-pressed',String(settings.boostEnabled));
     launcher.setAttribute('aria-pressed',String(settings.mouse||settings.left||settings.right));
+    const dualOn=settings.left&&settings.right;
+    dualButton.textContent=dualOn?'🎮 Dual Joystick ON':'🎮 Dual Joystick OFF';
+    dualButton.setAttribute('aria-pressed',String(dualOn));
+    dualButton.title=dualOn?'Tap to turn both joysticks OFF':'Tap to turn both joysticks ON';
     if (!cursor.hidden) {
       const bounds=canvas.getBoundingClientRect();
       if (!initialized) {
