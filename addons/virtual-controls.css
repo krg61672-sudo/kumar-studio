@@ -89,3 +89,9 @@ body.ks-pro input,body.ks-pro textarea,body.ks-pro [contenteditable=true]{
 .ks-virtual.ks-stick-tight{max-width:110px!important}
 .ks-virtual.ks-stick-tight .ks-stick-advanced{max-height:80px;overflow:auto}
 .ks-virtual .ks-stick{height:clamp(64px,12dvh,90px)}
+
+/* Keep both joystick panels wholly accessible on short landscape screens. */
+#ksVirtual-left,#ksVirtual-right{max-height:min(68dvh,430px);overflow:hidden;grid-template-rows:auto minmax(0,1fr)}
+#ksVirtual-left>div,#ksVirtual-right>div{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+#ksVirtual-left .ks-stick,#ksVirtual-right .ks-stick{min-height:66px;flex-shrink:0}
+@media(max-height:650px){#ksVirtual-left,#ksVirtual-right{max-height:55dvh}#ksVirtual-left .ks-stick,#ksVirtual-right .ks-stick{height:70px}}
