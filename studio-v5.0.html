@@ -240,8 +240,8 @@ function mountCameraInputMode(){
 }
 // Explicit viewport camera lock for touch modeling and sculpting.
 // Independent of edit-mode OrbitControls requests; persisted on this device.
-let ksCameraLocked=false;
-try{ksCameraLocked=localStorage.getItem('ks-camera-lock')==='1';}catch{}
+let ksCameraLocked=true;
+try{ksCameraLocked=localStorage.getItem('ks-camera-lock')!=='0';}catch{}
 function ksApplyCameraLock(){
  joystickOnly=ksCameraLocked;
  const toggle=document.getElementById('ksJoystickCameraOnly');
@@ -272,6 +272,11 @@ function ksMountCameraLockButton(){
 new MutationObserver(ksMountCameraLockButton).observe(document.body,{childList:true,subtree:true});
 ksMountCameraLockButton();
 ksApplyCameraLock();
+// Prevent Safari long-press selection and native scrolling on the 3D canvas.
+renderer.domElement.addEventListener('touchstart',event=>{if(event.cancelable)event.preventDefault();},{passive:false});
+renderer.domElement.addEventListener('touchmove',event=>{if(event.cancelable)event.preventDefault();},{passive:false});
+renderer.domElement.addEventListener('selectstart',event=>event.preventDefault());
+renderer.domElement.style.webkitTouchCallout='none';
 renderer.domElement.style.touchAction='none';
 renderer.domElement.style.userSelect='none';
 renderer.domElement.style.webkitUserSelect='none';
@@ -294,7 +299,7 @@ const rim=new THREE.DirectionalLight(0xffffff,1.5);
 rim.position.set(0,3,-4);
 scene.add(rim);
 
-let grid=new THREE.GridHelper(100,200,0x697383,0xa5aebc);
+let grid=new THREE.GridHelper(10,20,0x697383,0xa5aebc);
 scene.add(grid);
 const viewportAxes=new THREE.AxesHelper(2);viewportAxes.visible=false;scene.add(viewportAxes);
 let transparentViewport=false;
@@ -308,7 +313,7 @@ function mountViewportSettings(){
  panel.innerHTML='<summary>Viewport & Grid</summary><label>Grid spacing <select id="ksGridSpacing"><option value="0.1">0.1</option><option value="0.25">0.25</option><option value="0.5" selected>0.5</option><option value="1">1</option></select> world units</label><label>Grid opacity <input id="ksGridOpacity" type="range" min="0" max="100" value="85"></label><label><input id="ksAxesVisible" type="checkbox"> XYZ axes</label><label><input id="ksTransparentViewport" type="checkbox"> Transparent background</label>';
  aside.append(panel);
  const opacity=()=>{grid.material.transparent=true;grid.material.opacity=Number($('ksGridOpacity').value)/100;grid.material.depthWrite=false;};
- $('ksGridSpacing').onchange=()=>{const visible=grid.visible;scene.remove(grid);grid.geometry.dispose();grid.material.dispose();grid=new THREE.GridHelper(100,Math.round(100/Number($('ksGridSpacing').value)),0x697383,0xa5aebc);grid.visible=visible;scene.add(grid);opacity();};
+ $('ksGridSpacing').onchange=()=>{const visible=grid.visible;scene.remove(grid);grid.geometry.dispose();grid.material.dispose();grid=new THREE.GridHelper(10,Math.round(10/Number($('ksGridSpacing').value)),0x697383,0xa5aebc);grid.visible=visible;scene.add(grid);opacity();};
  $('ksGridOpacity').oninput=opacity;
  $('ksAxesVisible').onchange=e=>viewportAxes.visible=e.target.checked;
  $('ksTransparentViewport').onchange=e=>{transparentViewport=e.target.checked;viewportBackground(false);};
