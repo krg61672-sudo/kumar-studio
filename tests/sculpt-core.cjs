@@ -2,6 +2,87 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
+async function routeDependencies(page) {
+  const deps = process.env.KUMAR_QA_DEPS;
+  if (deps) await page.route('https://cdn.jsdelivr.net/npm/**', route => {
+    const match = new URL(route.request().url()).pathname.match(/^\/npm\/(three|three-mesh-bvh|manifold-3d)@[^/]+\/(.+)$/);
+    if (!match) return route.continue();
+    return route.fulfill({
+      path: path.join(deps, match[1], match[2]),
+      headers: { 'access-control-allow-origin': '*', 'content-type': match[2].endsWith('.wasm') ? 'application/wasm' : 'text/javascript' }
+    });
+  });
+}
+
+function assertClosedSurface({ positions, indices }) {
+  const vertexKey = index => positions.slice(index * 3, index * 3 + 3)
+    .map(value => Math.round(value * 1e6)).join(',');
+  const edges = new Map();
+  for (let offset = 0; offset < indices.length; offset += 3) {
+    const triangle = indices.slice(offset, offset + 3).map(vertexKey);
+    assert.equal(new Set(triangle).size, 3, 'Distinct triangle corners after welding UV seams');
+    for (let side = 0; side < 3; side++) {
+      const a = triangle[side], b = triangle[(side + 1) % 3];
+      const forward = a < b;
+      const key = forward ? a + '|' + b : b + '|' + a;
+      const edge = edges.get(key) ?? { count: 0, winding: 0 };
+      edge.count++;
+      edge.winding += forward ? 1 : -1;
+      edges.set(key, edge);
+    }
+  }
+  assert([...edges.values()].every(edge => edge.count === 2 && edge.winding === 0), 'Closed surface with consistently wound edges');
+}
+
+async function testResponsiveStrokes(browser, url) {
+  for (const [width, height] of [[412, 915], [820, 1180], [915, 412]]) {
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch: true, isMobile: true });
+    try {
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      await routeDependencies(page);
+      await page.goto(url, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => window.KumarShapeBridge && document.querySelector('#refEditOn'));
+      const fixture = await page.evaluate(async () => {
+        const bridge = window.KumarShapeBridge;
+        bridge.add('sphere');
+        document.querySelector('#refEditOn').click();
+        document.querySelector('#refAutoDetail').click();
+        document.querySelector('#refBrushMode').value = 'inflate';
+        if (!document.querySelector('#ksInspector').classList.contains('collapsed')) {
+          document.querySelector('#ksPanelToggle').click();
+        }
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const { canvas, brushAt } = bridge.edit;
+        const bounds = canvas.getBoundingClientRect();
+        for (let y = bounds.top + 10; y < bounds.bottom - 10; y += 3) {
+          for (let x = bounds.left + 10; x < bounds.right - 20; x += 3) {
+            if ([0, 4, 8, 12].every(d => document.elementFromPoint(x + d, y) === canvas && brushAt(x + d, y))) {
+              return {
+                hit: { x, y }, overflow: document.documentElement.scrollWidth - innerWidth,
+                before: bridge.edit.active().geometry.index.count / 3
+              };
+            }
+          }
+        }
+        throw Error('Could not find an unobstructed touch stroke on the sphere');
+      });
+      const session = await page.context().newCDPSession(page);
+      const touch = (type, touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints });
+      await touch('touchStart', [fixture.hit]);
+      for (let dx = 2; dx <= 12; dx += 2) await touch('touchMove', [{ x: fixture.hit.x + dx, y: fixture.hit.y }]);
+      await touch('touchEnd', []);
+      const after = await page.evaluate(() => window.KumarShapeBridge.edit.active().geometry.index.count / 3);
+      assert(after > fixture.before);
+      assert(fixture.overflow <= 0);
+      assert.deepEqual(errors, []);
+      console.log(JSON.stringify({ width, height, before: fixture.before, after, overflow: fixture.overflow }));
+    } finally {
+      await page.close();
+    }
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({
     executablePath: process.env.KUMAR_QA_CHROMIUM || undefined,
@@ -9,15 +90,7 @@ const { chromium } = require('playwright');
   });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, ignoreHTTPSErrors: true });
-    const deps = process.env.KUMAR_QA_DEPS;
-    if (deps) await page.route('https://cdn.jsdelivr.net/npm/**', route => {
-      const match = new URL(route.request().url()).pathname.match(/^\/npm\/(three|three-mesh-bvh|manifold-3d)@[^/]+\/(.+)$/);
-      if (!match) return route.continue();
-      return route.fulfill({
-        path: path.join(deps, match[1], match[2]),
-        headers: { 'access-control-allow-origin': '*', 'content-type': match[2].endsWith('.wasm') ? 'application/wasm' : 'text/javascript' }
-      });
-    });
+    await routeDependencies(page);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('requestfailed', request => console.log(request.url(), request.failure().errorText));
@@ -135,6 +208,7 @@ const { chromium } = require('playwright');
       assert(collapse ? afterStroke.indices.length < beforeStroke.indices.length : afterStroke.indices.length > beforeStroke.indices.length,
         name + ' pointer stroke should change the sphere density');
       assert(afterStroke.positions.every(Number.isFinite));
+      assertClosedSurface(afterStroke);
       await page.evaluate(() => window.KumarShapeBridge.undo());
       assert.deepEqual(await getGeometry(), beforeStroke);
       await page.evaluate(() => window.KumarShapeBridge.redo());
@@ -169,8 +243,20 @@ const { chromium } = require('playwright');
       return { cube, secondLevel, pentagon: count(), catmullClarkCorner };
     });
     assert.deepEqual(polygonCounts, { cube: 24, secondLevel: 96, pentagon: 5, catmullClarkCorner: true });
+    const dense = await page.evaluate(async () => {
+      const bridge = window.KumarShapeBridge;
+      bridge.add('sphere');
+      const started = performance.now();
+      await bridge.edit.openSubdivide(3, true);
+      const triangles = bridge.edit.subdivisionPreview.ghost.geometry.index.count / 3;
+      const ms = Math.round(performance.now() - started);
+      bridge.edit.cancelSubdivisionPreview();
+      return { triangles, ms };
+    });
+    assert.equal(dense.triangles, 69120);
     assert.deepEqual(errors, []);
-    console.log(JSON.stringify({ browser: browser.version(), previewMs, polygonCounts, trianglesBefore: beforeStroke.indices.length / 3, triangleCounts, pageErrors: errors.length }));
+    await testResponsiveStrokes(browser, url);
+    console.log(JSON.stringify({ browser: browser.version(), previewMs, dense, polygonCounts, trianglesBefore: beforeStroke.indices.length / 3, triangleCounts, pageErrors: errors.length }));
   } finally {
     await browser.close();
   }

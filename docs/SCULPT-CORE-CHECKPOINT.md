@@ -20,6 +20,12 @@ Chromium 158 confirmed a built-in box produces 24 quads at level 1 and 96 after 
 
 Advanced Sculpt exposes brush-radius, constant local-unit and screen-relative target edge lengths. Chromium 158 drove four viewport strokes from the same 720-triangle sphere. The resulting counts were 1,358 (brush), 3,248 (constant), 8,726 (screen-relative) and 708 (constant coarse setting with edge collapse). All four restored exact vertex and index buffers on Undo and Redo. The tested stroke path had six pointer moves and zero uncaught page errors. The experimental case does not establish dense-mesh performance or symmetry, mask and seam compatibility.
 
+## Responsive browser and surface checks
+
+Chromium's emulated touch input refined the same 720-triangle sphere to 1,354 triangles at 412 × 915, to 1,338 at 820 × 1180 and to 1,408 at 915 × 412, with the inspector collapsed. Each configuration had zero page-level horizontal overflow in the measured state and zero uncaught page errors. These were software-WebGL runs. The four desktop stroke results also had paired, oppositely wound edges after positional welding at a tolerance of approximately one millionth of a local unit. Level 3 generated a 69,120-triangle sphere preview in 231 ms on this test machine, timed through preview creation without frame-rate or GPU memory measurement. The level 2 button-to-result measurement was 190 ms in that run.
+
+The published Studio URL returned HTTP 200 and its HTML matched the main branch SHA-256. Its shell was visible in the cloud browser, which could not initialize WebGL. Production 3D verification and certification remain open.
+
 ## Release checklist still open
 
 | Area | Next acceptance gate |
