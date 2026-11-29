@@ -256,7 +256,7 @@ function ksApplyCameraLock(){
  controls.update();
 }
 function ksMountCameraLockButton(){
- const header=document.querySelector('.ks-header-actions');
+ const header=document.getElementById('ksViewBar');
  if(!header||document.getElementById('ksCameraLockButton'))return;
  const button=document.createElement('button');
  button.type='button';button.id='ksCameraLockButton';
@@ -266,7 +266,7 @@ function ksMountCameraLockButton(){
   try{localStorage.setItem('ks-camera-lock',ksCameraLocked?'1':'0');}catch{}
   ksApplyCameraLock();
  });
- header.prepend(button);
+ header.append(button);
  ksApplyCameraLock();
 }
 new MutationObserver(ksMountCameraLockButton).observe(document.body,{childList:true,subtree:true});
