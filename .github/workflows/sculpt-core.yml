@@ -1,0 +1,207 @@
+name: Sculpt core WASM
+on:
+  push:
+    branches: [experimental/sculpt-core]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  subdivision:
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Emscripten
+        run: |
+          git clone --depth 1 --branch 3.1.64 https://github.com/emscripten-core/emsdk.git /tmp/emsdk
+          /tmp/emsdk/emsdk install 3.1.64
+          /tmp/emsdk/emsdk activate 3.1.64
+      - name: Build
+        run: |
+          source /tmp/emsdk/emsdk_env.sh
+          bash experiments/subdivision/build-wasm.sh
+      - name: Test actual WASM subdivision
+        run: |
+          cd experiments/subdivision/build
+          cat > test.mjs <<'EOF'
+          import init from './subdivision.mjs';
+          import {readFile} from 'node:fs/promises';
+          import assert from 'node:assert/strict';
+          const m=await init({wasmBinary:await readFile(new URL('./subdivision.wasm',import.meta.url))});
+          const vec=(T,a)=>{const v=new T();for(const x of a)v.push_back(x);return v;};
+          const p=vec(m.FloatVector,[0,0,0,1,0,0,1,1,0,0,1,0]),c=vec(m.IntVector,[4]),i=vec(m.IntVector,[0,1,2,3]);
+          for(const level of [1,2,3]){
+            const r=m.subdivide(p,c,i,level);
+            assert.equal(r.error,0);
+            assert.equal(r.counts.size(),4**level);
+            assert.equal(r.positions.size(),3*(2**level+1)**2);
+            for(let j=0;j<r.positions.size();j++)assert(Number.isFinite(r.positions.get(j)));
+            r.positions.delete();r.counts.delete();r.indices.delete();
+          }
+          p.delete();c.delete();i.delete();
+          console.log('PASS: actual WASM subdivision, levels 1–3');
+          const cubeP=[-1,-1,-1,1,-1,-1,1,1,-1,-1,1,-1,-1,-1,1,1,-1,1,1,1,1,-1,1,1];
+          const cubeI=[3,2,1,0,4,5,6,7,0,1,5,4,1,2,6,5,2,3,7,6,3,0,4,7];
+          function closedTest(name,positions,indices,levels){
+            const p=vec(m.FloatVector,positions),c=vec(m.IntVector,Array(indices.length/4).fill(4)),i=vec(m.IntVector,indices);
+            try{for(const level of levels){
+              const start=performance.now(),r=m.subdivide(p,c,i,level);
+              try{
+                assert.equal(r.error,0);
+                const F=r.counts.size(),V=r.positions.size()/3;
+                assert.equal(F,indices.length/4*4**level);
+                assert.equal(r.indices.size(),4*F);
+                const xyz=Array.from({length:V*3},(_,j)=>r.positions.get(j));
+                assert(xyz.every(Number.isFinite));
+                const edges=new Map();
+                for(let f=0;f<F;f++){
+                  assert.equal(r.counts.get(f),4);
+                  const q=Array.from({length:4},(_,j)=>r.indices.get(4*f+j));
+                  assert.equal(new Set(q).size,4);
+                  for(let j=0;j<4;j++){
+                    const a=q[j],b=q[(j+1)%4];assert(a>=0&&a<V&&b>=0&&b<V);
+                    const key=[Math.min(a,b),Math.max(a,b)].join(':');
+                    const e=edges.get(key)||[0,0];e[0]++;e[1]+=a<b?1:-1;edges.set(key,e);
+                  }
+                  const u=[0,1,2].map(k=>xyz[3*q[1]+k]-xyz[3*q[0]+k]),v=[0,1,2].map(k=>xyz[3*q[3]+k]-xyz[3*q[0]+k]);
+                  assert(Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])>1e-12);
+                }
+                assert([...edges.values()].every(e=>e[0]===2&&e[1]===0));
+                assert.equal(V-edges.size+F,2);
+                console.log(name,level,{V,F,ms:performance.now()-start});
+                if(name==='cube'&&level===1)assert(xyz.some(x=>Math.abs(Math.abs(x)-5/9)<1e-5));
+                if(name==='cube')globalThis.cubeResult={xyz,indices:Array.from({length:4*F},(_,j)=>r.indices.get(j))};
+              }finally{r.positions.delete();r.counts.delete();r.indices.delete();}
+            }}finally{p.delete();c.delete();i.delete();}
+          }
+          closedTest('cube',cubeP,cubeI,[1,2,3,4]);
+          const dense=globalThis.cubeResult;
+          for(let j=0;j<dense.xyz.length;j+=3){const n=Math.hypot(...dense.xyz.slice(j,j+3));for(let k=0;k<3;k++)dense.xyz[j+k]/=n;}
+          closedTest('quad sphere',dense.xyz,dense.indices,[1,2]);
+          console.log('PASS: closed mesh connectivity, winding, nondegenerate faces and dense sphere');
+          EOF
+          node test.mjs
+      - name: Browser integration test
+        run: |
+          npm install --no-save playwright three@0.160.0 three-mesh-bvh@0.7.6 manifold-3d@3.5.5
+          npx playwright install --with-deps chromium
+          python3 -m http.server 8765 > /tmp/kumar-http.log 2>&1 &
+          cat > browser-test.cjs <<'EOF'
+          const {chromium}=require('playwright');
+          const assert=require('node:assert/strict');
+          (async()=>{
+            const browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+            try{
+              const page=await browser.newPage({viewport:{width:1280,height:800}});
+              await page.goto('http://127.0.0.1:8765/studio-v5.0.html');
+              await page.waitForFunction(()=>typeof window.KumarShapeBridge?.edit?.openSubdivide==='function',{},{timeout:60000});
+              const result=await page.evaluate(async()=>{
+                const b=window.KumarShapeBridge;b.add('box');
+                const before=b.edit.active().geometry.attributes.position.count;
+                b.add('box');
+                const localOriginal=b.edit.active().geometry;
+                const count=localOriginal.index?.count??localOriginal.attributes.position.count;
+                const a=localOriginal.attributes.position;
+                const center=[a.getX(0),a.getY(0),a.getZ(0)];
+                if(!b.edit.refineLocal(center,.08,.02))throw Error('Local refinement did not run');
+                const refined=b.edit.active().geometry;
+                const total=refined.index.count;
+                if(total<=count||total>=count*4)throw Error('Refinement was not local');
+                if(refined.attributes.uv.count!==refined.attributes.position.count)throw Error('UV count mismatch');
+                const pos=refined.attributes.position,edges=new Map();
+                const key=i=>[pos.getX(i),pos.getY(i),pos.getZ(i)].map(x=>Math.round(x*1e7)).join(',');
+                for(let t=0;t<total;t+=3){
+                  const ids=[0,1,2].map(k=>refined.index.getX(t+k));
+                  const pts=ids.map(key);
+                  if(new Set(pts).size!==3)throw Error('Degenerate triangle');
+                  for(let k=0;k<3;k++){const e=[pts[k],pts[(k+1)%3]].sort().join('|');edges.set(e,(edges.get(e)||0)+1);}
+                }
+                if([...edges.values()].some(n=>n!==2))throw Error('Crack or nonmanifold edge');
+                b.undo();
+                if((b.edit.active().geometry.index?.count??b.edit.active().geometry.attributes.position.count)!==count)throw Error('Local undo failed');
+                console.log('PASS local refinement',count,total);
+                b.add('sphere');
+                const sphere=b.edit.active().geometry,sa=sphere.attributes.position;
+                const oldCount=sphere.index.count;
+                let collapsed=false;
+                for(let i=0;i<sa.count&&!collapsed;i+=Math.max(1,Math.floor(sa.count/30)))collapsed=b.edit.collapseLocal([sa.getX(i),sa.getY(i),sa.getZ(i)],.3,.15);
+                if(!collapsed)throw Error('No safe sphere edge collapsed');
+                const reduced=b.edit.active().geometry;
+                if(reduced.index.count!==oldCount-6||reduced.attributes.uv.count!==reduced.attributes.position.count)throw Error('Collapse topology mismatch');
+                b.undo();
+                if(b.edit.active().geometry.index.count!==oldCount)throw Error('Collapse undo failed');
+
+                b.add('box');
+                const original=b.edit.active().geometry;
+                const originalUV=Array.from(original.attributes.uv.array);
+                await b.edit.openSubdivide(2,true);
+                const preview=b.edit.subdivisionPreview;
+                if(!preview||b.edit.active().geometry!==original||b.edit.active().visible||!preview.ghost.geometry.attributes.uv)throw Error('Preview failed');
+                b.edit.cancelSubdivisionPreview();
+                if(!b.edit.active().visible||b.edit.active().geometry!==original||JSON.stringify(Array.from(original.attributes.uv.array))!==JSON.stringify(originalUV))throw Error('Preview mutated original');
+                const after=await b.edit.openSubdivide(2);
+                const uv=b.edit.active().geometry.attributes.uv;
+                if(!uv||uv.count!==after||!Array.from(uv.array).every(x=>Number.isFinite(x)&&x>=-1e-6&&x<=1+1e-6))throw Error('UV refinement failed');
+                const finite=Array.from(b.edit.active().geometry.attributes.position.array).every(Number.isFinite);
+                b.undo();const restored=b.edit.active().geometry.attributes.position.count;
+                b.redo();const redone=b.edit.active().geometry.attributes.position.count;
+                return {before,after,finite,restored,redone,panel:!!document.querySelector('#ksOpenSubdiv')};
+              });
+              assert(result.panel&&result.finite&&result.after>result.before);
+              assert.equal(result.restored,result.before);assert.equal(result.redone,result.after);
+              console.log('PASS browser integration',result);
+              await page.screenshot({path:'opensubdiv-browser.png'});
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          EOF
+          node browser-test.cjs
+          KUMAR_QA_DEPS="$PWD/node_modules" KUMAR_QA_SCREENSHOT=opensubdiv-sphere.png node tests/sculpt-core.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opensubdiv-browser-screenshot
+          path: |
+            opensubdiv-browser.png
+            opensubdiv-sphere.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: subdivision-wasm
+          path: |
+            experiments/subdivision/build/subdivision.mjs
+            experiments/subdivision/build/subdivision.wasm
+      - name: Publish verified WASM to experimental branch
+        if: github.event_name == 'push' && github.ref == 'refs/heads/experimental/sculpt-core'
+        run: |
+          test -s experiments/subdivision/build/subdivision.mjs
+          test -s experiments/subdivision/build/subdivision.wasm
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f experiments/subdivision/build/subdivision.mjs experiments/subdivision/build/subdivision.wasm
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish tested OpenSubdiv WASM assets [skip ci]"
+          git push origin HEAD:refs/heads/experimental/sculpt-core
+
+  webkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install browser and test dependencies
+        run: |
+          npm install --no-save playwright three@0.160.0 three-mesh-bvh@0.7.6 manifold-3d@3.5.5
+          npx playwright install --with-deps webkit
+      - name: Desktop WebKit browser integration test
+        env:
+          KUMAR_QA_BROWSER: webkit
+          KUMAR_QA_SCREENSHOT: opensubdiv-webkit.png
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          python3 -m http.server 8765 > /tmp/kumar-http.log 2>&1 &
+          KUMAR_QA_DEPS="$PWD/node_modules" node tests/sculpt-core.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opensubdiv-webkit-screenshot
+          path: opensubdiv-webkit.png

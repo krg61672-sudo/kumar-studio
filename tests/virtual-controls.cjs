@@ -36,9 +36,7 @@ const extended=process.env.KUMAR_QA_EXTENDED==='1';
    if(name.endsWith('.html'))return route.fulfill({body:fs.readFileSync(file,'utf8').replace(
     'scene.add(new THREE.HemisphereLight','window.ksTest={scene,camera,renderer,controls,THREE};\nscene.add(new THREE.HemisphereLight')
       .replace('renderer.setAnimationLoop(()=>', `Object.assign(window.ksTest,{
-       rig:()=>posed, gesture:setGesture, punchAt:t=>{if(t===0)capture410();punch410(t);},
-       walkAt:t=>{if(t===0){motionRestore();motionCapture();}motionPose(t);},
-       restore:motionRestore, preview:()=>blenderPreview
+       preview:()=>blenderPreview
       });
 renderer.setAnimationLoop(()=>`),
     contentType:type});
@@ -50,6 +48,10 @@ renderer.setAnimationLoop(()=>`),
   });
   await page.route('**/contents/makehuman/data/targets/bodyshapes',route=>route.fulfill({body:'[]',contentType:'application/json',
    headers:{'access-control-allow-origin':'*'}}));
+  await page.addInitScript(() => {
+    const key = 'kumar-virtual-controls-v1';
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({timeline:'motionTime'}));
+  });
   await page.goto('http://ks.local/studio-v5.0.html');
   const id=x=>page.locator('#'+x), panel=k=>id('ksVirtual-'+k);
   const button=(k,name)=>panel(k).getByRole('button',{name,exact:true});
@@ -102,7 +104,7 @@ renderer.setAnimationLoop(()=>`),
       await drag(start,end);
     }
     const actual=await getCursor();
-    assert.ok(Math.hypot(...target.map((v,i)=>v-actual[i]))<2);
+    assert.ok(Math.hypot(...target.map((v,i)=>v-actual[i]))<2,JSON.stringify({target,actual}));
   }
 
   async function add(type='box'){
@@ -123,6 +125,11 @@ renderer.setAnimationLoop(()=>`),
     el.closest('details')?.setAttribute('open','');el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));
   },value);
   async function toggleSettings(){await click(id('ksVirtualLauncher'));}
+  async function setPanels(active){
+    await toggleSettings();
+    for(const k of ['mouse','left','right'])await field(k).setChecked(active.includes(k));
+    await toggleSettings();
+  }
   await id('ksVirtualLauncher').waitFor();
   const layout=await page.evaluate(()=>{
    const box=s=>{const e=document.querySelector(s);if(!e)return null;const r=e.getBoundingClientRect();
@@ -296,6 +303,7 @@ renderer.setAnimationLoop(()=>`),
   assert.notDeepEqual(await camera(),directBefore);
   console.log(device||'desktop','mouse actions, precision/boost, geometry selection, locks, both joysticks, sculpting, native viewport drag and Undo/Redo passed');
   if (!touch) {
+    await setPanels([]);
     await add();await look('edge');
     const physical=await project([.171,.04,.175]);
     await page.mouse.click(...physical);
@@ -329,6 +337,9 @@ renderer.setAnimationLoop(()=>`),
     assert.equal(await page.evaluate(()=>KumarShapeBridge.list().length),1);
     console.log('Bevel, Loop Cut, Knife, quad retopology and Boolean Union regression passed');
     await page.getByRole('button',{name:'Rigging',exact:true}).click();
+    // The official MakeHuman mesh supplies a repeatable rig fixture. Its automatic
+    // entry point stays retired in the Studio interface.
+    await id('load').evaluate(el=>el.onclick());
     await id('buildRig').evaluate(el=>el.onclick());
     const haveRig=await page.evaluate(()=>{
       ksTest.scene.traverse(o=>{if(o.isSkinnedMesh)window.testRig=o;});
@@ -337,76 +348,30 @@ renderer.setAnimationLoop(()=>`),
     assert.ok(haveRig>40);
     const bone=()=>page.evaluate(()=>testRig.skeleton.bones.flatMap(b=>b.quaternion.toArray()));
     const beforeBone=await bone();
+    await setPanels(['right']);
     await select('right','Editing joystick mode','joint');await select('right','Joystick axis lock','x');
     await stick('right',30,0);assert.notDeepEqual(await bone(),beforeBone);
     await select('right','Editing joystick mode','pose');
     const beforePosition=await id('moveX').inputValue();await stick('right',28,0);
     assert.notEqual(await id('moveX').inputValue(),beforePosition);
-    await page.evaluate(()=>{
-      const entry=[...document.querySelectorAll('label')].find(el=>el.textContent.includes('Right Weapon Grip'));
-      const slider=entry?.querySelector('input')??entry?.nextElementSibling;
-      slider.value='75';slider.dispatchEvent(new Event('input'));
-    });
     await page.getByRole('button',{name:'Animation',exact:true}).click();
-    await select('right','Editing joystick mode','animation');
-    await stick('right',27,0);assert.ok(Number(await id('motionTime').inputValue())>0);
-    await id('motionPlay').evaluate(el=>el.click());
-    await page.waitForFunction(()=>Number(document.getElementById('motionTime').value)>15);
-    await id('motionRestore').evaluate(el=>el.click());
+    await id('seqSavePose').evaluate(el=>el.click());
     await id('seqAdd').evaluate(el=>el.click());
+    await id('resetPose').evaluate(el=>el.click());
+    const poseBeforeSequence=await bone();
+    await select('right','Editing joystick mode','animation');
     await toggleSettings();
-    await settings.getByRole('combobox',{name:'Joystick timeline'}).selectOption('seqTime');
+    const timeline=settings.getByRole('combobox',{name:'Joystick timeline'});
+    assert.equal(await timeline.inputValue(),'seqTime');
+    assert.deepEqual(await timeline.locator('option').evaluateAll(options=>options.map(option=>option.value)),['seqTime','bvhTime']);
     await toggleSettings();
     await stick('right',30,0);assert.ok(Number(await id('seqTime').inputValue())>0);
+    assert.notDeepEqual(await bone(),poseBeforeSequence);
+    if(process.env.KUMAR_QA_RIG_SCREENSHOT)await page.screenshot({path:process.env.KUMAR_QA_RIG_SCREENSHOT});
+    await id('seqPlay').evaluate(el=>el.click());
+    await page.waitForFunction(()=>Number(document.getElementById('seqTime').value)>15);
+    await id('seqStop').evaluate(el=>el.click());
     if (extended) {
-      await id('seqStop').evaluate(el=>el.click());
-      const evidence=await page.evaluate(()=>{
-        const api=ksTest,{THREE}=api,rig=api.rig();
-        const point=name=>rig.skeleton.getBoneByName(name).getWorldPosition(new THREE.Vector3());
-        const fingerVector=side=>Array.from({length:4},(_,i)=>point('finger'+(i+2)+'-3.'+side)
-          .distanceTo(point('wrist.'+side))).reduce((sum,v)=>sum+v,0)/4;
-        const round=n=>Number(n.toFixed(4));
-        const fingers={};
-        for(const side of ['L','R']){
-          api.gesture(side,'Open Hand'); const open=fingerVector(side);
-          api.gesture(side,'Closed Fist'); const closed=fingerVector(side);
-          fingers[side]=[round(open),round(closed)];
-          api.gesture(side,'Open Hand');
-        }
-        api.punchAt(0);
-        const open=[fingerVector('L'),fingerVector('R')];
-        api.punchAt(.5);
-        const punch=['L','R'].map((side,i)=>round(fingerVector(side)/open[i]));
-        rig.updateMatrixWorld(true);rig.skeleton.update();
-        let invalidVertices=0;
-        const vertex=new THREE.Vector3();
-        for(let i=0;i<rig.geometry.attributes.position.count;i++){
-          if(!rig.getVertexPosition(i,vertex).toArray().every(Number.isFinite))invalidVertices++;
-        }
-        api.punchAt(1);
-        document.getElementById('motionPreset').value='Walk';
-        document.getElementById('motionSteps').value='4';
-        api.walkAt(0);
-        const root=point('root'), left=point('foot.L'), right=point('foot.R');
-        const support=[];
-        for(const [side,times] of [['R',[.06,.12,.18]],['L',[.31,.37,.43]]]){
-          const samples=times.map(t=>{api.walkAt(t);return point('foot.'+side);});
-          support.push(round(Math.max(...samples.map(v=>v.distanceTo(samples[0])))));
-        }
-        api.walkAt(1);
-        const rootTravel=point('root').sub(root).setY(0).length();
-        const footTravel=[point('foot.L').distanceTo(left),point('foot.R').distanceTo(right)];
-        api.restore();
-        return {fingers,punch,invalidVertices,support,rootTravel:round(rootTravel),footTravel:footTravel.map(round)};
-      });
-      console.log('Rig diagnostics',JSON.stringify(evidence));
-      assert.equal(evidence.invalidVertices,0);
-      for(const [open,closed] of Object.values(evidence.fingers))assert.ok(closed<open*.9);
-      assert.ok(evidence.punch.every(ratio=>ratio<.9));
-      assert.ok(evidence.rootTravel>.3);
-      assert.ok(evidence.footTravel.every(distance=>distance>.3));
-      assert.ok(evidence.support.every(drift=>drift<.025));
-
       const recording=path.join(assetDirectory,'ks-pirouette.bvh');
       await id('bvhFile').setInputFiles(recording);
       try {
@@ -423,7 +388,7 @@ renderer.setAnimationLoop(()=>`),
       try {
         const [download]=await Promise.all([
           page.waitForEvent('download',{timeout:30000}),
-          page.getByText('Export selected motion for Blender (.glb)',{exact:true}).evaluate(el=>el.onclick())
+          page.getByText('Export manual sequence (.glb)',{exact:true}).evaluate(el=>el.onclick())
         ]);
         glb=fs.readFileSync(await download.path());
       } catch {
@@ -432,7 +397,7 @@ renderer.setAnimationLoop(()=>`),
       assert.equal(glb.toString('ascii',0,4),'glTF');
       const gltf=JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12)));
       assert.ok(gltf.skins[0].joints.length>40);
-      assert.equal(gltf.animations[0].name,'Walk');
+      assert.equal(gltf.animations[0].name,'Manual sequence');
       assert.ok(gltf.animations[0].channels.length>80);
       const blender=process.env.KUMAR_QA_BLENDER;
       let previewBuffer=glb;
@@ -479,7 +444,8 @@ renderer.setAnimationLoop(()=>`),
         joints:gltf.skins[0].joints.length,channels:gltf.animations[0].channels.length,bytes:glb.length
       }));
     }
-    console.log('MakeHuman rig, joint and pose joystick, weapon grip, motion playback and action sequencer scrub passed');
+    console.log('MakeHuman rig fixture, joint and pose joystick, captured manual pose playback and sequencer scrub passed');
+    await setPanels([]);
     await page.getByRole('button',{name:'Modeling',exact:true}).click();
     await add('sphere');await look('object');
     const voxelButton=id('ksVoxelRemesh');
@@ -523,6 +489,7 @@ renderer.setAnimationLoop(()=>`),
     assert.equal(await page.evaluate(()=>KumarShapeBridge.edit.active().geometry.index.count/3),voxel.triangles);
     console.log('Voxel Remesh Undo/Redo restored source and remeshed topology.');
     await page.evaluate(()=>KumarShapeBridge.clear());
+    await setPanels(['mouse','left','right']);
   }
   if(extended) {
     await page.getByRole('button',{name:'Modeling',exact:true}).click();

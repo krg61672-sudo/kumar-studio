@@ -36,7 +36,7 @@ jobs:
             echo "Testing $device viewport"
             node tests/virtual-controls.cjs "$device"
           done
-  natural-movement:
+  manual-animation:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -52,16 +52,16 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/makehumancommunity/makehuman/master/makehuman/data/rigs/default.mhskel -o /tmp/ks-default.mhskel
           curl -fsSL https://raw.githubusercontent.com/makehumancommunity/makehuman/master/makehuman/data/rigs/default_weights.mhw -o /tmp/ks-default_weights.mhw
           curl -fsSL https://threejs.org/examples/models/bvh/pirouette.bvh -o /tmp/ks-pirouette.bvh
-      - name: Test real-rig movement from four camera angles
+      - name: Test manual poses, BVH scrubbing and animated GLB
         env:
           KUMAR_QA_DEPS: /tmp/ks-deps
           KUMAR_QA_ASSETS: /tmp
-          KUMAR_VISUAL_DIR: /tmp/ks-natural
-          KUMAR_VISUAL_FRAMES: '25'
-        run: node tests/natural-movement.cjs
+          KUMAR_QA_EXTENDED: '1'
+          KUMAR_QA_RIG_SCREENSHOT: manual-pose-browser.png
+        run: node tests/virtual-controls.cjs desktop
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: natural-movement-frames
-          path: /tmp/ks-natural/
+          name: manual-pose-browser
+          path: manual-pose-browser.png
           if-no-files-found: warn
