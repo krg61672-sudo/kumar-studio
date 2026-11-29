@@ -341,6 +341,13 @@ body.ks-pro #ksProTools .ks-tool-section{width:100%!important;min-width:0!import
 @media(max-width:700px){body.ks-pro #ksProTools{width:60px!important;min-width:60px!important;flex-basis:60px!important}body.ks-pro #ksProTools .ks-tool-label{font-size:9px!important}}
 `;
 document.head.append(leftToolbarFix);
+const compactCameraStyle=document.createElement('style');
+compactCameraStyle.id='ksCompactCameraLock';
+compactCameraStyle.textContent=`
+body.ks-pro #ksViewBar #ksCameraLockButton{box-sizing:border-box!important;min-width:66px!important;width:auto!important;max-width:80px!important;min-height:32px!important;height:34px!important;padding:4px 7px!important;font-size:11px!important;line-height:1!important;border-radius:7px!important;flex:0 0 auto!important}
+body.ks-pro #ksViewBar .ks-view-modes{max-width:calc(100% - 90px)!important}
+`;
+document.head.append(compactCameraStyle);
 const resizeGrip=document.createElement('div');resizeGrip.id='ksInspectorResize';resizeGrip.title='Drag to resize properties';inspector.append(resizeGrip);
 let resizeStart=null;
 resizeGrip.addEventListener('pointerdown',e=>{resizeStart={x:e.clientX,w:inspector.getBoundingClientRect().width};resizeGrip.setPointerCapture(e.pointerId);e.preventDefault();});
