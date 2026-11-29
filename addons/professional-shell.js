@@ -122,6 +122,13 @@ body.ks-pro #view{flex:1;min-width:0;background:#1c2029;position:relative;overfl
 #ksViewBar .ks-view-modes{display:flex;gap:4px;pointer-events:auto;background:#1b2029d9;padding:4px;border:1px solid #3d444e;border-radius:10px}
 #ksViewBar button{width:auto!important;min-width:52px!important;min-height:40px!important;margin:0!important;padding:6px!important;background:#282e38;border:1px solid #444d59;border-radius:7px;font-size:12px}
 #ksViewBar button:first-child{border-color:#d79a3b;color:#ffdca2}
+/* Always-visible, touch-friendly camera lock over the actual viewport. */
+#ksViewBar #ksCameraLockButton{pointer-events:auto;min-width:124px!important;min-height:44px!important;padding:6px 10px!important;background:#303544;color:#f8f5ff;border:2px solid #a78bd9;border-radius:9px;font-weight:700;white-space:nowrap}
+#ksViewBar #ksCameraLockButton[aria-pressed=true]{background:#644799;color:#fff;border-color:#d6b6ff}
+#ksViewBar .ks-view-modes button{font-weight:600}
+#ksProTools button:focus-visible,#ksViewBar button:focus-visible{outline:3px solid #e5b568;outline-offset:1px}
+#ksProTools button{touch-action:manipulation}
+
 #ksInspector{width:320px;flex:0 0 320px;min-width:0;display:flex;flex-direction:column;background:#1b1e25;border-left:1px solid #3d434d;transition:width .2s,flex-basis .2s}
 #ksInspector.collapsed{width:0;flex-basis:0;border:0;overflow:hidden}
 .ks-panel-head{height:44px;flex:0 0 44px;display:flex;justify-content:space-between;align-items:center;padding:0 10px;border-bottom:1px solid #353b44;color:#e5b568;letter-spacing:.05em;font-size:11px}
