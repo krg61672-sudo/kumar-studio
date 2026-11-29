@@ -9,6 +9,8 @@ permissions:
   contents: read
 jobs:
   subdivision:
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -89,3 +91,14 @@ jobs:
           path: |
             experiments/subdivision/build/subdivision.mjs
             experiments/subdivision/build/subdivision.wasm
+      - name: Publish verified WASM to experimental branch
+        if: github.event_name == 'push' && github.ref == 'refs/heads/experimental/sculpt-core'
+        run: |
+          test -s experiments/subdivision/build/subdivision.mjs
+          test -s experiments/subdivision/build/subdivision.wasm
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f experiments/subdivision/build/subdivision.mjs experiments/subdivision/build/subdivision.wasm
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish tested OpenSubdiv WASM assets [skip ci]"
+          git push origin HEAD:refs/heads/experimental/sculpt-core
