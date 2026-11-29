@@ -25,7 +25,8 @@
 .ks-virtual .ks-virtual-row > * { flex: 1; }
 .ks-virtual select { width: 100%; }
 .ks-virtual .ks-pad {
-  touch-action: none; user-select: none; background: #222031; border: 1px solid #675583;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+  -webkit-touch-callout: none; background: #222031; border: 1px solid #675583;
   height: clamp(44px, 12vh, 100px); border-radius: 8px; display: grid; place-items: center;
 }
 .ks-virtual .ks-stick { height: min(85px, 19vh); position: relative; }
@@ -57,4 +58,9 @@
   .ks-virtual { max-height: calc(100dvh - 12px); overflow: auto; }
   .ks-virtual .ks-pad { height: 46px; }
   .ks-virtual button, .ks-virtual select { min-height: 30px; }
+}
+
+/* iPad Safari: dragging virtual controls must never select their labels or page text. */
+.ks-virtual, .ks-virtual *, #ksVirtualMenu, #ksVirtualMenu * {
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
