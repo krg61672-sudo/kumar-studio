@@ -275,6 +275,16 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
   }
 
   function wheel(delta,zoom=false) {
+    if (zoom) {
+      const target=canvas;
+      const distanceBefore=bridge.edit.cameraDistance?.();
+      target.dispatchEvent(new WheelEvent('wheel',{
+        bubbles:true,cancelable:true,composed:true,clientX:x,clientY:y,deltaY:delta,...modifiers
+      }));
+      const distanceAfter=bridge.edit.cameraDistance?.();
+      if(distanceBefore===distanceAfter)bridge.edit.zoomCamera?.(delta < 0 ? -1 : 1);
+      return;
+    }
     const target=zoom?canvas:targetAt();
     if (!target || (overCanvas(target) && (livePointers.size || editGesture))) return;
     const allowed=target.dispatchEvent(new WheelEvent('wheel',{
@@ -339,9 +349,13 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
     // The inspector is a hard no-overlap boundary even if the canvas rect
     // extends underneath it in a particular responsive layout.
     const viewportRight=inspector&&inspector.width>40?Math.min(viewport?.right??innerWidth,inspector.left):viewport?.right??innerWidth;
+    if(key==='mouse'&&viewport){
+      const viewportWidth=Math.max(110,viewportRight-viewport.left-16);
+      node.style.setProperty('--control-width',Math.min(panel.width,viewportWidth)+'px');
+    }
     const isStick=key==='left'||key==='right';
-    const minX=isStick&&viewport?Math.max(0,viewport.left+8):0;
-    const maxX=isStick&&viewport?Math.max(minX,viewportRight-node.offsetWidth-8):Math.max(0,innerWidth-node.offsetWidth);
+    const minX=viewport?Math.max(0,viewport.left+8):0;
+    const maxX=viewport?Math.max(minX,viewportRight-node.offsetWidth-8):Math.max(0,innerWidth-node.offsetWidth);
     const desiredX=(panel.x??defaultX)*Math.max(0,innerWidth-node.offsetWidth);
     if(isStick&&viewport&&viewportRight-minX<node.offsetWidth+8){
       // Very narrow viewport: minimize rather than obscure the inspector.
@@ -359,6 +373,27 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
     const maxY=Math.max(minY,bottomLimit-node.offsetHeight-10);
     const desiredY=(panel.y??defaultY)*Math.max(0,innerHeight-node.offsetHeight);
     node.style.top=clamp(desiredY,minY,maxY)+'px';
+    // When all three touch controls are enabled, keep the virtual mouse clear
+    // of both sticks. On narrow portrait viewports it occupies the upper
+    // viewport lane; saved positions yield to this collision guard.
+    if(key==='mouse'&&settings.mouse&&settings.left&&settings.right){
+      const overlaps=a=>Object.values(widgets).some(({node:other})=>{
+        if(other===node||other.hidden)return false;
+        const b=other.getBoundingClientRect();
+        return a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+      });
+      const leftWidth=widgets.left.node.offsetWidth,rightWidth=widgets.right.node.offsetWidth;
+      if(viewport&&viewport.height<400&&viewport.width>=node.offsetWidth+leftWidth+rightWidth+24){
+        node.style.left=(viewport.left+(viewport.width-node.offsetWidth)/2)+'px';
+      }
+      if(overlaps(node.getBoundingClientRect())){
+        const laneLeft=viewport?viewport.left+8:8;
+        const laneRight=viewportRight-node.offsetWidth-8;
+        node.style.left=clamp(laneLeft,8,Math.max(8,laneRight))+'px';
+        const laneTop=Math.max(visibleTop+8,viewport?viewport.top+52:visibleTop+8);
+        node.style.top=clamp(laneTop,minY,maxY)+'px';
+      }
+    }
   }
 
   function createPanel(key,label) {
@@ -823,6 +858,18 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
 
   function renderSettings() {
     for (const key of Object.keys(widgets)) place(key);
+    if(settings.left&&settings.right){
+      const left=widgets.left.node,right=widgets.right.node;
+      const a=left.getBoundingClientRect(),b=right.getBoundingClientRect();
+      if(a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top){
+        const visual=window.visualViewport,top=visual?visual.offsetTop:0;
+        const timeline=byId('ksProTimeline')?.getBoundingClientRect();
+        const bottom=timeline&&timeline.top>top+100?timeline.top:(visual?visual.offsetTop+visual.height:innerHeight);
+        const next=Math.max(top+8,b.top-left.offsetHeight-10);
+        left.style.top=Math.min(next,bottom-left.offsetHeight-10)+'px';
+      }
+    }
+    if(settings.mouse&&settings.left&&settings.right)place('mouse');
     for (const [key,input] of Object.entries(formFields)) input.checked=settings[key];
     for (const display of sliders) display();
     preset.value=settings.preset;hand.value=settings.hand;timeline.value=settings.timeline;

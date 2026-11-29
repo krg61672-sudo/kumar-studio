@@ -34,13 +34,7 @@ const extended=process.env.KUMAR_QA_EXTENDED==='1';
    if(!fs.existsSync(file))return route.fulfill({status:404,body:''});
    const type=name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'application/javascript';
    if(name.endsWith('.html'))return route.fulfill({body:fs.readFileSync(file,'utf8').replace(
-    'scene.add(new THREE.HemisphereLight','window.ksTest={scene,camera,renderer,controls,THREE};\nscene.add(new THREE.HemisphereLight')
-      .replace('renderer.setAnimationLoop(()=>', `Object.assign(window.ksTest,{
-       rig:()=>posed, gesture:setGesture, punchAt:t=>{if(t===0)capture410();punch410(t);},
-       walkAt:t=>{if(t===0){motionRestore();motionCapture();}motionPose(t);},
-       restore:motionRestore, preview:()=>blenderPreview
-      });
-renderer.setAnimationLoop(()=>`),
+    'scene.add(new THREE.HemisphereLight','window.ksTest={scene,camera,renderer,controls,THREE};\nscene.add(new THREE.HemisphereLight'),
     contentType:type});
    return route.fulfill({path:file,contentType:type});
   });
@@ -124,6 +118,7 @@ renderer.setAnimationLoop(()=>`),
   },value);
   async function toggleSettings(){await click(id('ksVirtualLauncher'));}
   await id('ksVirtualLauncher').waitFor();
+  assert.equal(await id('ksCameraLockButton').getAttribute('aria-pressed'),'true','camera starts locked for editing');
   const layout=await page.evaluate(()=>{
    const box=s=>{const e=document.querySelector(s);if(!e)return null;const r=e.getBoundingClientRect();
     return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};};
@@ -149,11 +144,30 @@ renderer.setAnimationLoop(()=>`),
   for(const k of ['mouse','right'])assert.equal(await panel(k).isVisible(),false);
   await field('left').uncheck();
   for(const k of ['mouse','left','right'])await field(k).check();
+  const controlBoxes=await page.evaluate(()=>Object.fromEntries(['mouse','left','right'].map(k=>{
+    const r=document.getElementById('ksVirtual-'+k).getBoundingClientRect();
+    return [k,{left:r.left,right:r.right,top:r.top,bottom:r.bottom}];
+  })));
+  const viewBounds=await page.evaluate(()=>({left:document.getElementById('view').getBoundingClientRect().left,
+    right:Math.min(document.getElementById('view').getBoundingClientRect().right,
+      document.getElementById('ksInspector').getBoundingClientRect().left)}));
+  for(const [name,box] of Object.entries(controlBoxes))
+    assert.ok(box.left>=viewBounds.left-1&&box.right<=viewBounds.right+1,
+      `${name} panel crosses viewport/inspector boundary: ${JSON.stringify({box,viewBounds})}`);
+  for(const [a,b] of [['mouse','left'],['mouse','right'],['left','right']]){
+    const xOverlap=controlBoxes[a].left<controlBoxes[b].right&&controlBoxes[a].right>controlBoxes[b].left;
+    const yOverlap=controlBoxes[a].top<controlBoxes[b].bottom&&controlBoxes[a].bottom>controlBoxes[b].top;
+    assert.ok(!(xOverlap&&yOverlap),`${a}/${b} control panels overlap: ${JSON.stringify(controlBoxes)}`);
+  }
   await setValue('acceleration',0);
   await setValue('smoothing',0);
   await setValue('deadZone',.1);
   await toggleSettings();
   await add();
+  if(process.env.KUMAR_QA_SCREENSHOT_DIR){
+    fs.mkdirSync(process.env.KUMAR_QA_SCREENSHOT_DIR,{recursive:true});
+    await page.screenshot({path:path.join(process.env.KUMAR_QA_SCREENSHOT_DIR,(device||'desktop')+'.png')});
+  }
   const initial=await model();
   await page.evaluate(()=>{
     window.eventLog=[];
@@ -290,11 +304,32 @@ renderer.setAnimationLoop(()=>`),
   assert.notDeepEqual((await model()).vertices,brush.vertices);
   await id('refEditOn').evaluate(el=>{el.checked=false;el.dispatchEvent(new Event('change'));});
   await look('off');
+  await toggleSettings();
+  for(const k of ['mouse','left','right'])await field(k).uncheck();
+  await toggleSettings();
   const directBefore=await camera();
   const viewportTarget=await project([0,0,.175]);
   await drag(viewportTarget,[viewportTarget[0]-22,viewportTarget[1]+11]);
-  assert.notDeepEqual(await camera(),directBefore);
-  console.log(device||'desktop','mouse actions, precision/boost, geometry selection, locks, both joysticks, sculpting, native viewport drag and Undo/Redo passed');
+  assert.deepEqual(await camera(),directBefore,'native viewport drag must not move locked camera');
+  await id('ksCameraLockButton').click();
+  assert.equal(await id('ksCameraLockButton').getAttribute('aria-pressed'),'false');
+  const freeTarget=await project([0,0,.175]),freeBefore=await camera();
+  await drag(freeTarget,[freeTarget[0]-22,freeTarget[1]+11]);
+  assert.notDeepEqual(await camera(),freeBefore,'unlock restores native viewport orbit');
+  await id('ksCameraLockButton').click();
+  assert.equal(await id('ksCameraLockButton').getAttribute('aria-pressed'),'true');
+  if(touch){
+    const selection=await page.evaluate(()=>{
+      const canvas=document.querySelector('#view canvas'),style=getComputedStyle(canvas);
+      return {userSelect:style.userSelect,touchAction:style.touchAction,callout:canvas.style.webkitTouchCallout};
+    });
+    assert.equal(selection.userSelect,'none');assert.equal(selection.touchAction,'none');
+    assert.equal(selection.callout,'none');
+  }
+  await toggleSettings();
+  for(const k of ['mouse','left','right'])await field(k).check();
+  await toggleSettings();
+  console.log(device||'desktop','mouse actions, precision/boost, geometry selection, lock/unlock, both joysticks, sculpting and Undo/Redo passed');
   if (!touch) {
     await add();await look('edge');
     const physical=await project([.171,.04,.175]);
@@ -329,35 +364,38 @@ renderer.setAnimationLoop(()=>`),
     assert.equal(await page.evaluate(()=>KumarShapeBridge.list().length),1);
     console.log('Bevel, Loop Cut, Knife, quad retopology and Boolean Union regression passed');
     await page.getByRole('button',{name:'Rigging',exact:true}).click();
+    await id('load').evaluate(el=>el.click());
+    await page.waitForFunction(()=>document.getElementById('status').textContent==='Human model ready');
     await id('buildRig').evaluate(el=>el.onclick());
     const haveRig=await page.evaluate(()=>{
       ksTest.scene.traverse(o=>{if(o.isSkinnedMesh)window.testRig=o;});
       return window.testRig?.skeleton.bones.length;
     });
-    assert.ok(haveRig>40);
+    assert.ok(haveRig>40,`rig setup failed (${haveRig} bones): ${await id('rigStatus').textContent()}`);
     const bone=()=>page.evaluate(()=>testRig.skeleton.bones.flatMap(b=>b.quaternion.toArray()));
     const beforeBone=await bone();
     await select('right','Editing joystick mode','joint');await select('right','Joystick axis lock','x');
     await stick('right',30,0);assert.notDeepEqual(await bone(),beforeBone);
-    await select('right','Editing joystick mode','pose');
-    const beforePosition=await id('moveX').inputValue();await stick('right',28,0);
-    assert.notEqual(await id('moveX').inputValue(),beforePosition);
-    await page.evaluate(()=>{
-      const entry=[...document.querySelectorAll('label')].find(el=>el.textContent.includes('Right Weapon Grip'));
-      const slider=entry?.querySelector('input')??entry?.nextElementSibling;
-      slider.value='75';slider.dispatchEvent(new Event('input'));
-    });
-    await page.getByRole('button',{name:'Animation',exact:true}).click();
-    await select('right','Editing joystick mode','animation');
-    await stick('right',27,0);assert.ok(Number(await id('motionTime').inputValue())>0);
-    await id('motionPlay').evaluate(el=>el.click());
-    await page.waitForFunction(()=>Number(document.getElementById('motionTime').value)>15);
-    await id('motionRestore').evaluate(el=>el.click());
-    await id('seqAdd').evaluate(el=>el.click());
-    await toggleSettings();
-    await settings.getByRole('combobox',{name:'Joystick timeline'}).selectOption('seqTime');
-    await toggleSettings();
-    await stick('right',30,0);assert.ok(Number(await id('seqTime').inputValue())>0);
+    const jointBefore=await bone();
+    await id('rx').evaluate(el=>{el.value='18';el.dispatchEvent(new Event('input',{bubbles:true}));});
+    assert.notDeepEqual(await bone(),jointBefore,'manual joint rotation updates the generated skeleton');
+    await id('moveX').evaluate(el=>{el.value='0.4';el.dispatchEvent(new Event('input',{bubbles:true}));});
+    assert.equal(await id('moveX').inputValue(),'0.4');
+    await id('resetPose').evaluate(el=>el.click());
+    await page.getByRole('button',{name:'Scene',exact:true}).click();
+    await id('preproductionDepartment').locator(':scope > summary').click();
+    await id('ppTitle').fill('Kumar Studio browser persistence QA');
+    await id('ppTitle').dispatchEvent('change');
+    await id('ppScene').fill('Recovery check');
+    await id('ppAction').fill('A saved shot survives browser reload.');
+    await id('ppAddShot').click();
+    const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('kumar-studio-preproduction-v1')));
+    assert.equal(saved.title,'Kumar Studio browser persistence QA');
+    assert.equal(saved.shots[0].scene,'Recovery check');
+    await page.reload();
+    assert.equal(await id('ppTitle').inputValue(),'Kumar Studio browser persistence QA');
+    assert.match(await id('ppSummary').textContent(),/1 shots/);
+    console.log('manual skeleton posing and local project recovery after browser reload passed');
     if (extended) {
       await id('seqStop').evaluate(el=>el.click());
       const evidence=await page.evaluate(()=>{

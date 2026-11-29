@@ -273,8 +273,8 @@ new MutationObserver(ksMountCameraLockButton).observe(document.body,{childList:t
 ksMountCameraLockButton();
 ksApplyCameraLock();
 // Prevent Safari long-press selection and native scrolling on the 3D canvas.
-renderer.domElement.addEventListener('touchstart',event=>{if(event.cancelable)event.preventDefault();},{passive:false});
-renderer.domElement.addEventListener('touchmove',event=>{if(event.cancelable)event.preventDefault();},{passive:false});
+renderer.domElement.addEventListener('touchstart',event=>{if(ksCameraLocked&&event.cancelable)event.preventDefault();},{passive:false});
+renderer.domElement.addEventListener('touchmove',event=>{if(ksCameraLocked&&event.cancelable)event.preventDefault();},{passive:false});
 renderer.domElement.addEventListener('selectstart',event=>event.preventDefault());
 renderer.domElement.style.webkitTouchCallout='none';
 renderer.domElement.style.touchAction='none';
@@ -2998,6 +2998,19 @@ window.KumarShapeBridge={
  edit:{
   canvas:renderer.domElement,
   setOrbit(enabled){controls.enabled=enabled;},
+  cameraDistance(){return camera.position.distanceTo(controls.target);},
+  zoomCamera(direction){
+   if(!Number.isFinite(direction)||direction===0)return false;
+   const offset=camera.position.clone().sub(controls.target);
+   const distance=offset.length();
+   if(!distance)return false;
+   const next=THREE.MathUtils.clamp(distance*Math.exp(direction*.12),
+    Math.max(.05,controls.minDistance),Math.min(40,controls.maxDistance));
+   if(Math.abs(next-distance)<1e-9)return false;
+   camera.position.copy(controls.target).add(offset.setLength(next));
+   camera.lookAt(controls.target);camera.updateMatrixWorld();controls.update();
+   return true;
+  },
   active(){return activeModelingBlock;},
   selectAt(clientX,clientY){
    if(!activeModelingBlock)return null;

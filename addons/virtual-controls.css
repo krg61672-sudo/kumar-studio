@@ -80,6 +80,16 @@ body.ks-pro input,body.ks-pro textarea,body.ks-pro [contenteditable=true]{
 }
 .ks-virtual .ks-pad,.ks-virtual header,.ks-virtual .ks-joystick-quick{touch-action:none;-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}
 
+/* Three simultaneous touch surfaces need a compact stacked layout on phones. */
+@media(max-width:600px){
+  .ks-virtual{gap:2px;padding:3px}
+  .ks-virtual button,.ks-virtual select{min-height:28px;padding:2px 3px;font-size:11px}
+  .ks-virtual .ks-pad{height:clamp(44px,6vh,56px)}
+  .ks-virtual .ks-stick{height:52px;min-height:52px}
+  .ks-virtual .ks-joystick-quick{gap:2px}
+  .ks-virtual .ks-joystick-quick button{min-height:26px;padding:2px;font-size:10px}
+}
+
 /* Compact joystick panels: no long shortcut stack over inspector or canvas. */
 .ks-virtual .ks-stick-advanced{border:1px solid #62518a;border-radius:7px;padding:3px;background:#202436}
 .ks-virtual .ks-stick-advanced>summary{font-size:11px;min-height:27px;display:list-item;cursor:pointer;padding:5px;color:#e9dfff}
