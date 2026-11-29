@@ -612,6 +612,15 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
   }
   quickModeButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===settings.editMode)));
   quickAxisButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.axis===settings.axis)));
+  const safetyRow=row(right);safetyRow.classList.add('ks-joystick-quick');
+  makeButton('↶ Undo',safetyRow,()=>{stopStick('right');bridge.undo();},'Undo last modeling edit');
+  makeButton('↷ Redo',safetyRow,()=>{stopStick('right');bridge.redo();},'Redo modeling edit');
+  const precisionButton=makeButton('◎ Fine',safetyRow,()=>{
+    settings.precisionEnabled=!settings.precisionEnabled;
+    precisionButton.setAttribute('aria-pressed',String(settings.precisionEnabled));
+    renderSettings();persist();
+  },'Toggle precision editing');
+  precisionButton.setAttribute('aria-pressed',String(settings.precisionEnabled));
   addStick('right',right);
   const feedback=document.createElement('output');feedback.className='ks-virtual-feedback';
   feedback.setAttribute('aria-live','polite');
@@ -790,9 +799,21 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
   window.addEventListener('blur',stopAll);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAll();});
   window.addEventListener('resize',renderSettings);
+  let previousWorkspace=document.body.dataset.ksMode;
   new MutationObserver(()=>{
     stopStick('right');
     if (held?.target===canvas) stopPanel('mouse');
+    const workspace=document.body.dataset.ksMode;
+    if(workspace===previousWorkspace)return;
+    previousWorkspace=workspace;
+    // Smart editing defaults; user may override at any time using quick buttons.
+    const suggested=workspace==='Sculpt'?'sculpt':workspace==='Modeling'?'move':
+      workspace==='Rigging'?'joint':workspace==='Animation'?'animation':null;
+    if(suggested){
+      settings.editMode=suggested;editMode.value=suggested;
+      quickModeButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===suggested)));
+      persist();
+    }
   }).observe(document.body,{attributes:true,attributeFilter:['data-ks-mode']});
   renderSettings();
 }
