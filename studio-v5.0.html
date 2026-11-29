@@ -2957,16 +2957,17 @@ window.KumarShapeBridge={
   document.dispatchEvent(new Event('ks-modeling-geometry'));
  },
  edit:{
-  async openSubdivide(level){
+  async openSubdivide(level,preview=false){
+   this.cancelSubdivisionPreview();
    const obj=activeModelingBlock,g=obj?.geometry;
    if(!g||obj.isSkinnedMesh||Object.keys(g.morphAttributes).length)throw Error('Select an editable static mesh');
    if(!Number.isInteger(level)||level<1||level>4)throw Error('Invalid subdivision level');
-   if(Object.keys(g.attributes).some(k=>!['position','normal','uv'].includes(k))||g.userData.sculptMask||obj.material.map||obj.material.normalMap||Array.isArray(obj.material))throw Error('Protected mesh attributes or materials: subdivision unavailable');
-   const a=g.attributes.position,version=a.version,positions=[],indices=[],map=new Map(),remap=[];
-   for(let j=0;j<a.count;j++){const p=[a.getX(j),a.getY(j),a.getZ(j)];const key=p.map(x=>Math.round(x*1e7)).join(',');if(!map.has(key)){map.set(key,positions.length/3);positions.push(...p);}remap.push(map.get(key));}
+   if(Object.keys(g.attributes).some(k=>!['position','normal','uv'].includes(k))||g.userData.sculptMask||Array.isArray(obj.material))throw Error('Protected mesh attributes or materials: subdivision unavailable');
+   const a=g.attributes.position,version=a.version,positions=[],indices=[],map=new Map(),remap=[],uvPositions=[],uvIndices=[],uvMap=new Map(),uvRemap=[],uv=g.attributes.uv;
+   for(let j=0;j<a.count;j++){const p=[a.getX(j),a.getY(j),a.getZ(j)];const key=p.map(x=>Math.round(x*1e7)).join(',');if(!map.has(key)){map.set(key,positions.length/3);positions.push(...p);}remap.push(map.get(key));if(uv){const u=uv.getX(j),v=uv.getY(j),uk=key+','+u+','+v;if(!uvMap.has(uk)){uvMap.set(uk,uvPositions.length/3);uvPositions.push(u,v,0);}uvRemap.push(uvMap.get(uk));}}
    const count=g.index?.count??a.count;
    if(count%3||count*4**(level-1)>250000)throw Error('Subdivision exceeds safe mesh limit');
-   for(let j=0;j<count;j+=3){const q=[0,1,2].map(k=>remap[g.index?g.index.getX(j+k):j+k]);if(new Set(q).size!==3)continue;indices.push(...q);}
+   for(let j=0;j<count;j+=3){const q=[0,1,2].map(k=>remap[g.index?g.index.getX(j+k):j+k]);if(new Set(q).size!==3)continue;indices.push(...q);if(uv)uvIndices.push(...[0,1,2].map(k=>uvRemap[g.index?g.index.getX(j+k):j+k]));}
    if(!indices.length)throw Error('No valid faces');
    const {default:init}=await import('./experiments/subdivision/build/subdivision.mjs');
    const m=await init(),vec=(T,arr)=>{const v=new T();for(const x of arr)v.push_back(x);return v;};
@@ -2976,11 +2977,14 @@ window.KumarShapeBridge={
     if(r.error)throw Error('OpenSubdiv rejected mesh: '+r.error);
     const xyz=Array.from({length:r.positions.size()},(_,j)=>r.positions.get(j)),tri=[];
     let offset=0;for(let f=0;f<r.counts.size();f++){const n=r.counts.get(f);for(let k=1;k<n-1;k++)tri.push(r.indices.get(offset),r.indices.get(offset+k),r.indices.get(offset+k+1));offset+=n;}
-    next=new THREE.BufferGeometry();next.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));next.setIndex(tri);next.computeVertexNormals();next.computeBoundingBox();next.computeBoundingSphere();
+    next=new THREE.BufferGeometry();next.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));next.setIndex(tri);next.computeVertexNormals();
+    if(uv){const up=vec(m.FloatVector,uvPositions),ui=vec(m.IntVector,uvIndices);try{const ur=m.subdivide(up,c,ui,level);try{if(ur.error||ur.counts.size()!==r.counts.size())throw Error('UV subdivision failed');const values=[];let off=0;for(let f=0;f<ur.counts.size();f++){const n=ur.counts.get(f);if(n!==r.counts.get(f))throw Error('UV topology mismatch');for(let k=1;k<n-1;k++)for(const j of [0,k,k+1]){const id=ur.indices.get(off+j);values.push(ur.positions.get(id*3),ur.positions.get(id*3+1));}off+=n;}const expanded=next.toNonIndexed();next.dispose();next=expanded;next.setAttribute('uv',new THREE.Float32BufferAttribute(values,2));}finally{ur.positions.delete();ur.counts.delete();ur.indices.delete();}}finally{up.delete();ui.delete();}}next.computeBoundingBox();next.computeBoundingSphere();
    }finally{r.positions.delete();r.counts.delete();r.indices.delete();}}finally{p.delete();c.delete();i.delete();}
    if(activeModelingBlock!==obj||obj.geometry!==g||a.version!==version){next.dispose();throw Error('Mesh changed during subdivision');}
+   if(preview){const ghost=new THREE.Mesh(next,obj.material);ghost.name='OpenSubdiv preview';ghost.position.copy(obj.position);ghost.quaternion.copy(obj.quaternion);ghost.scale.copy(obj.scale);scene.add(ghost);this.subdivisionPreview={obj,ghost,visible:obj.visible};obj.visible=false;return next.attributes.position.count;}
    saveModelingHistory();obj.geometry=next;g.dispose();document.dispatchEvent(new Event('ks-modeling-geometry'));return next.attributes.position.count;
   },
+  cancelSubdivisionPreview(){const p=this.subdivisionPreview;if(!p)return;this.subdivisionPreview=null;p.obj.visible=p.visible;p.ghost.removeFromParent();p.ghost.geometry.dispose();},
   canvas:renderer.domElement,
   setOrbit(enabled){controls.enabled=enabled;},
   active(){return activeModelingBlock;},
@@ -3226,10 +3230,13 @@ render();
 <script src="./addons/professional-shell.js" defer></script>
 <script>
 document.addEventListener('DOMContentLoaded',()=>{
- const panel=document.createElement('details');panel.id='ksOpenSubdiv';panel.innerHTML='<summary>OpenSubdiv (experimental)</summary><p>Static untextured mesh only. UV coordinates are not retained on Apply. Undo restores original.</p><label>Level <select><option>1</option><option>2</option><option>3</option><option>4</option></select></label><button type="button">Apply subdivision</button><p role="status"></p>';
+ const panel=document.createElement('details');panel.id='ksOpenSubdiv';panel.innerHTML='<summary>OpenSubdiv (experimental)</summary><p>Static mesh. Preview leaves original geometry unchanged; UV islands are subdivided separately.</p><label>Level <select><option>1</option><option>2</option><option>3</option><option>4</option></select></label><button type="button">Apply subdivision</button><button type="button" data-preview>Preview</button><button type="button" data-cancel>Cancel preview</button><p role="status"></p>';
  const host=document.querySelector('#ksInspector aside')||document.querySelector('main aside');if(!host)return;host.append(panel);
  const b=panel.querySelector('button'),out=panel.querySelector('[role=status]');
- b.onclick=async()=>{if(!confirm('Apply subdivision? UV coordinates will be removed.'))return;b.disabled=true;try{const n=await window.KumarShapeBridge.edit.openSubdivide(Number(panel.querySelector('select').value));out.textContent='Applied: '+n+' vertices';}catch(e){out.textContent=e.message;}finally{b.disabled=false;}};
+ panel.querySelector('[data-preview]').onclick=async()=>{try{out.textContent='Preview: '+await window.KumarShapeBridge.edit.openSubdivide(Number(panel.querySelector('select').value),true)+' vertices';}catch(e){out.textContent=e.message;}};
+ panel.querySelector('[data-cancel]').onclick=()=>{window.KumarShapeBridge.edit.cancelSubdivisionPreview();out.textContent='Original restored';};
+ for(const event of ['ks-modeling-selection','ks-modeling-geometry'])document.addEventListener(event,()=>window.KumarShapeBridge?.edit.cancelSubdivisionPreview());
+ b.onclick=async()=>{b.disabled=true;try{const n=await window.KumarShapeBridge.edit.openSubdivide(Number(panel.querySelector('select').value));out.textContent='Applied: '+n+' vertices';}catch(e){out.textContent=e.message;}finally{b.disabled=false;}};
 });
 </script>
 </body>
