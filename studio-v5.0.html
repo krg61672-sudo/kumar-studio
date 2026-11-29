@@ -2985,6 +2985,25 @@ window.KumarShapeBridge={
    saveModelingHistory();obj.geometry=next;g.dispose();document.dispatchEvent(new Event('ks-modeling-geometry'));return next.attributes.position.count;
   },
   cancelSubdivisionPreview(){const p=this.subdivisionPreview;if(!p)return;this.subdivisionPreview=null;p.obj.visible=p.visible;p.ghost.removeFromParent();p.ghost.geometry.dispose();},
+  refineLocal(center,radius,target,record=true){
+   const obj=activeModelingBlock,g=obj?.geometry,a=g?.attributes.position;
+   if(!a||obj.isSkinnedMesh||Object.keys(g.morphAttributes).length||Object.keys(g.attributes).some(k=>!['position','normal','uv'].includes(k))||Array.isArray(obj.material)||!Number.isFinite(radius)||!Number.isFinite(target)||radius<=0||target<=0||!center.every(Number.isFinite))return false;
+   const n=g.index?.count??a.count;if(n%3||n>90000)return false;
+   const ids=Array.from({length:n},(_,i)=>g.index?g.index.getX(i):i),p=i=>[a.getX(i),a.getY(i),a.getZ(i)],keys=Array.from({length:a.count},(_,i)=>p(i).map(v=>Math.round(v*1e7)).join(',')),edge=(i,j)=>[keys[i],keys[j]].sort().join('|'),marked=new Set();
+   for(let t=0;t<n;t+=3)for(let k=0;k<3;k++){const i=ids[t+k],j=ids[t+(k+1)%3],u=p(i),v=p(j),d=v.map((x,h)=>x-u[h]),l=Math.hypot(...d);if(l<=target)continue;const f=Math.max(0,Math.min(1,d.reduce((z,x,h)=>z+x*(center[h]-u[h]),0)/(l*l)));if(Math.hypot(...u.map((x,h)=>x+f*d[h]-center[h]))<=radius)marked.add(edge(i,j));}
+   if(!marked.size)return false;
+   const positions=Array.from(a.array),uv=g.attributes.uv,tex=uv?Array.from(uv.array):null,mid=new Map(),out=[];
+   const midpoint=(i,j)=>{const key=[i,j].sort((x,y)=>x-y).join(',');if(mid.has(key))return mid.get(key);const id=positions.length/3,u=p(i),v=p(j);positions.push(...u.map((x,h)=>(x+v[h])/2));if(uv)tex.push((uv.getX(i)+uv.getX(j))/2,(uv.getY(i)+uv.getY(j))/2);mid.set(key,id);return id;};
+   for(let t=0;t<n;t+=3){let [i,j,k]=ids.slice(t,t+3);let flags=[marked.has(edge(i,j)),marked.has(edge(j,k)),marked.has(edge(k,i))],count=flags.filter(Boolean).length;
+    if(!count){out.push(i,j,k);continue;}
+    if(count===3){const x=midpoint(i,j),y=midpoint(j,k),z=midpoint(k,i);out.push(i,x,z,x,j,y,z,y,k,x,y,z);continue;}
+    while(count===1?!flags[0]:!(flags[0]&&flags[1])){[i,j,k]=[j,k,i];flags.push(flags.shift());}
+    const x=midpoint(i,j);if(count===1)out.push(i,x,k,x,j,k);else{const y=midpoint(j,k);out.push(x,j,y,i,x,y,i,y,k);}
+   }
+   if(out.length>150000)return false;
+   const next=new THREE.BufferGeometry();next.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));if(tex)next.setAttribute('uv',new THREE.Float32BufferAttribute(tex,2));next.setIndex(out);next.computeVertexNormals();next.computeBoundingBox();next.computeBoundingSphere();
+   if(record)saveModelingHistory();obj.geometry=next;g.dispose();document.dispatchEvent(new Event('ks-modeling-geometry'));return true;
+  },
   canvas:renderer.domElement,
   setOrbit(enabled){controls.enabled=enabled;},
   active(){return activeModelingBlock;},
