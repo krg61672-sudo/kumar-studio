@@ -263,6 +263,50 @@ body[data-ks-layout=beginner] #ksProTools button.selected{display:flex!important
 @media(max-width:1000px){#ksProTools{width:76px!important;flex-basis:76px!important}.ks-tool-label{font-size:10px!important}#ksProTools .ks-tool-section{font-size:8px}}
 @media(max-width:700px){#ksProTools{width:58px!important;flex-basis:58px!important}.ks-tool-label{font-size:9px!important}#ksViewBar #ksCameraLockButton{min-width:100px!important;font-size:11px!important}}
 `;document.head.append(clarityStyle);
+// Professional graphite / violet theme: presentation only, no modeling logic changed.
+const professionalTheme=document.createElement('style');
+professionalTheme.id='ksProfessionalTheme';
+professionalTheme.textContent=`
+body.ks-pro{--ks-bg:#0c1017;--ks-panel:#161b25;--ks-panel-raised:#202735;--ks-border:#353e50;--ks-text:#e7edf7;--ks-muted:#a7b3c7;--ks-accent:#a78bfa;--ks-accent-deep:#503c87;background:var(--ks-bg)!important;color:var(--ks-text)!important}
+body.ks-pro>header{background:linear-gradient(110deg,#161b28,#10151f)!important;border-bottom:1px solid #3e4559!important;box-shadow:0 3px 16px #05080e99;gap:10px!important}
+body.ks-pro .ks-logo{color:#b9a3ff!important;font-size:25px!important}
+body.ks-pro .ks-brand{letter-spacing:.015em!important;font-weight:750!important}
+body.ks-pro .ks-brand small{color:#a5b2c7!important;letter-spacing:.12em}
+body.ks-pro #ksProTabs{gap:4px}
+body.ks-pro #ksProTabs button{color:#b6c1d3!important;font-weight:650!important;border-radius:9px!important}
+body.ks-pro #ksProTabs button.active{background:#34284e!important;border-color:#8f70d7!important;color:#f1eaff!important;box-shadow:inset 0 -2px #c4aaff}
+body.ks-pro .ks-header-actions button{background:#252d3c!important;color:#e2e7f2!important;border:1px solid #455068!important;border-radius:9px!important}
+body.ks-pro .ks-header-actions button:active,body.ks-pro #ksProTools button:active{transform:scale(.97)}
+body.ks-pro>main{background:#0d1119!important}
+body.ks-pro #ksProTools{background:#161b25!important;border-right:1px solid var(--ks-border)!important}
+body.ks-pro #ksProTools .ks-tool-section{color:#a8a2c7!important;border-top-color:#343c4c!important}
+body.ks-pro #ksProTools button{background:#202735!important;border:1px solid #333e50!important;color:#d2dbe9!important;border-radius:11px!important;transition:background .12s,border-color .12s}
+body.ks-pro #ksProTools button.selected{background:#47366c!important;border-color:#bb9df8!important;color:#fff!important;box-shadow:inset 3px 0 #d1baff}
+body.ks-pro #ksProTools .ks-tool-glyph{font-weight:700}
+body.ks-pro #view{background:radial-gradient(ellipse at center,#222b3a,#111721)!important}
+body.ks-pro #ksViewBar .ks-view-modes{background:#141b28e8!important;border-color:#465069!important;box-shadow:0 5px 15px #05070e80}
+body.ks-pro #ksViewBar .ks-view-modes button{background:#273143!important;color:#dce4f3!important;border-color:#46526b!important;border-radius:8px!important}
+body.ks-pro #ksViewBar #ksCameraLockButton{border-color:#b39af0!important;background:#30264d!important;color:#f4eeff!important;box-shadow:0 4px 16px #080b14a8}
+body.ks-pro #ksViewBar #ksCameraLockButton[aria-pressed=true]{background:#694aa4!important;border-color:#d5c0ff!important}
+body.ks-pro #ksInspector{background:var(--ks-panel)!important;border-left:1px solid var(--ks-border)!important}
+body.ks-pro .ks-panel-head{background:#1c2330!important;border-bottom:1px solid #3d475a!important;color:#cdbaff!important;font-weight:800!important}
+body.ks-pro #ksToolSearch{background:#0e1420!important;color:#f0f3fb!important;border:1px solid #68738f!important;border-radius:10px!important}
+body.ks-pro #ksToolSearch:focus{border-color:#b9a0ff!important;outline:2px solid #8d6fd844}
+body.ks-pro #ksSearchHelp{color:#9daac0!important}
+body.ks-pro #ksInspector aside details{background:#202735!important;border:1px solid #3b465b!important;border-radius:11px!important;box-shadow:0 2px 5px #090d143d}
+body.ks-pro #ksInspector aside details[open]{border-color:#76619f!important}
+body.ks-pro #ksInspector aside summary{color:#e0d2ff!important;font-weight:700!important}
+body.ks-pro #ksInspector aside button{background:#303b50!important;border:1px solid #4a5870!important;color:#f0f3fa!important;border-radius:8px!important}
+body.ks-pro #ksInspector aside button:active{background:#584781!important}
+body.ks-pro #ksInspector aside input,body.ks-pro #ksInspector aside select{accent-color:#a88bf4;color-scheme:dark}
+body.ks-pro #ksInspector aside input[type=text],body.ks-pro #ksInspector aside input[type=number],body.ks-pro #ksInspector aside select{background:#141b28!important;border:1px solid #4c5972!important;color:#eaf0fb!important;border-radius:7px!important;padding:6px!important}
+body.ks-pro #ksProTimeline{background:#161b25!important;border-top:2px solid #66558e!important}
+body.ks-pro .ks-timeline-title{color:#d4c3f7!important;font-weight:800!important}
+body.ks-pro button:focus-visible,body.ks-pro input:focus-visible,body.ks-pro select:focus-visible{outline:2px solid #d3baff!important;outline-offset:2px}
+@media(max-width:1000px){body.ks-pro>header{gap:6px!important}body.ks-pro #ksProTabs button{min-width:66px!important;font-size:11px!important}body.ks-pro .ks-brand{min-width:90px!important}}
+@media(max-width:700px){body.ks-pro #ksViewBar .ks-view-modes button{min-width:40px!important;min-height:36px!important}body.ks-pro #ksToolSearch{padding:8px!important}}
+`;
+document.head.append(professionalTheme);
 const resizeGrip=document.createElement('div');resizeGrip.id='ksInspectorResize';resizeGrip.title='Drag to resize properties';inspector.append(resizeGrip);
 let resizeStart=null;
 resizeGrip.addEventListener('pointerdown',e=>{resizeStart={x:e.clientX,w:inspector.getBoundingClientRect().width};resizeGrip.setPointerCapture(e.pointerId);e.preventDefault();});
