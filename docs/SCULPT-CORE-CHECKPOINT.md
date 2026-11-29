@@ -16,12 +16,16 @@ The worker rebuilds closed polygon boundaries from the modeling editor's explici
 
 Chromium 158 confirmed a built-in box produces 24 quads at level 1 and 96 after applying level 1 again. The first-level corner matched the expected Catmull–Clark position. A tagged pentagon produced five quads. The textured-sphere and pointer-stroke regressions passed again with zero uncaught page errors. GitHub Actions run 46229706344 passed the preceding worker commit. The public Studio shell opened, while the cloud browser reported a WebGL initialization failure.
 
+## Dyntopo detail follow-up
+
+Advanced Sculpt exposes brush-radius, constant local-unit and screen-relative target edge lengths. Chromium 158 drove four viewport strokes from the same 720-triangle sphere. The resulting counts were 1,358 (brush), 3,248 (constant), 8,726 (screen-relative) and 708 (constant coarse setting with edge collapse). All four restored exact vertex and index buffers on Undo and Redo. The tested stroke path had six pointer moves and zero uncaught page errors. The experimental case does not establish dense-mesh performance or symmetry, mask and seam compatibility.
+
 ## Release checklist still open
 
 | Area | Next acceptance gate |
 | --- | --- |
 | OpenSubdiv | Verify polygon metadata across remaining edit tools, save/restore and supported imports. Add independent viewport/render levels, persistent modifier stack, boundary options and weighted creases. Profile dense geometry and test textured humans and creatures. |
-| Dyntopo | Test collapse during pointer strokes and validate winding and manifold links. Add edge flipping, detail modes, symmetry-aware topology, masks and hidden-region protection. Profile dense strokes and test UV seams. |
+| Dyntopo | Validate winding and manifold links across varied pointer strokes. Add edge flipping, symmetry-aware topology, masks and hidden-region protection. Profile dense strokes and test UV seams. |
 | Sculpt and multires | Verify existing brushes, then complete the missing tools, spacing, stabilization, acceleration, face sets, editable subdivision levels, detail transfer, save/restore and baking. Test manual anatomy and creature sculpting. |
 | Modeling and textures | Inventory current edit tools and modifiers, then verify topology, precision, retopology, material assignments, UV editing, painting and map preservation. Use front/side/back references in the manual character workflow. |
 | Rigging and animation | Verify arbitrary-rig binding, editable bones, weighting, constraints, IK and shape keys. Validate keyframes, curves, layers, user poses, sound, multiple characters, BVH/GLB round trips and ten-minute scene restoration. Assess only the current manual workflow against the latest request. |

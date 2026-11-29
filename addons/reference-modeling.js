@@ -226,7 +226,10 @@ meshEdit.innerHTML=`<h4>Advanced Sculpt Mode</h4>
 <label>Brush action <select id="refBrushMode"><option value="grab">Grab / Stretch (drag any direction)</option><option value="inflate">Pull Out (raise surface)</option><option value="deflate">Push In (dent surface)</option><option value="smooth">Smooth</option><option value="flatten">Flatten</option><option value="pinch">Pinch</option><option value="crease">Crease</option><option value="clay">Clay</option><option value="draw">Draw</option><option value="scrape">Scrape</option><option value="fill">Fill</option><option value="snake">Snake Hook</option><option value="mask">Paint Mask</option><option value="unmask">Erase Mask</option></select></label>
 <label><input id="refBrushInvert" type="checkbox"> Invert brush (+/−)</label><label>Brush size <input id="refBrushRadius" type="range" min="1" max="100" value="38"></label>
 <label>Brush strength <input id="refBrushStrength" type="range" min="5" max="100" value="60"></label>
-<label><input id="refPressure" type="checkbox" checked> Pen pressure strength</label><button id="refMaskClear" type="button">Clear sculpt mask</button><label><input id="refMaskShow" type="checkbox" checked> Show mask</label><button id="refMaskInvert" type="button">Invert mask</button><label><input id="refAutoDetail" type="checkbox"> Dynamic topology · local detail (experimental)</label><button id="refDetailUp" type="button">Subdivide mesh ×4</button><label>Falloff <select id="refFalloff"><option value="smooth">Smooth</option><option value="linear">Linear</option><option value="sharp">Sharp</option></select></label><label><input id="refMirror" type="checkbox"> Mirror X</label><label><input id="refMirrorY" type="checkbox"> Mirror Y</label><label><input id="refMirrorZ" type="checkbox"> Mirror Z</label>
+<label><input id="refPressure" type="checkbox" checked> Pen pressure strength</label><button id="refMaskClear" type="button">Clear sculpt mask</button><label><input id="refMaskShow" type="checkbox" checked> Show mask</label><button id="refMaskInvert" type="button">Invert mask</button><label><input id="refAutoDetail" type="checkbox"> Dynamic topology · local detail (experimental)</label><div id="refDetailSettings" hidden>
+<label>Detail mode <select id="refDetailMode"><option value="brush">Brush radius (%)</option><option value="constant">Constant (0.001 local units)</option><option value="relative">Relative (screen pixels)</option></select></label>
+<label>Target edge length <input id="refDetailSize" type="number" min="1" max="100" step="1" value="20"></label>
+</div><button id="refDetailUp" type="button">Subdivide mesh ×4</button><label>Falloff <select id="refFalloff"><option value="smooth">Smooth</option><option value="linear">Linear</option><option value="sharp">Sharp</option></select></label><label><input id="refMirror" type="checkbox"> Mirror X</label><label><input id="refMirrorY" type="checkbox"> Mirror Y</label><label><input id="refMirrorZ" type="checkbox"> Mirror Z</label>
 <p>Choose a shape, enable sculpt, then drag your finger anywhere on its surface. Grab stretches freely; Pull Out and Push In raise or indent the touched area. Switch off sculpt to orbit the camera.</p>
 <div class="refButtons"><button id="refUndoVertex" type="button">Undo Last Stroke</button><button id="refSmooth" type="button">Smooth Mesh</button></div>
 <p id="refEditStatus" aria-live="polite">Select a shape and enable finger sculpt.</p>`;
@@ -336,7 +339,15 @@ function applyStroke(e){
   gesture.recorded=true;
  }
  if($('refAutoDetail').checked&&!['mask','unmask','grab','snake'].includes(mode)&&!sculptMasks.get(gesture.mesh.geometry)?.some(v=>v>0)){
-  const target=Math.max(.004,radius/5);const refined=edit.refineLocal(gesture.center,radius,target,false);const collapsed=edit.collapseLocal(gesture.center,radius,target*.35,false);if(refined||collapsed)deformCache.delete(gesture.mesh);
+  const size=Math.min(100,Math.max(1,$('refDetailSize').valueAsNumber||20));
+  const detailMode=$('refDetailMode').value;
+  let target=radius*size/100;
+  if(detailMode==='constant')target=size*.001;
+  if(detailMode==='relative')target=Math.hypot(...edit.screenDeltaToLocal(size,0,gesture.world));
+  target=Math.max(.004,target);
+  const refined=edit.refineLocal(gesture.center,radius,target,false);
+  const collapsed=edit.collapseLocal(gesture.center,radius,target*.35,false);
+  if(refined||collapsed)deformCache.delete(gesture.mesh);
  }
  if(advancedStroke(mode,delta,radius,strength,e)){
   gesture.x=e.clientX;gesture.y=e.clientY;
@@ -364,6 +375,7 @@ canvas.addEventListener('pointerup',e=>{
 canvas.addEventListener('pointercancel',endGesture,true);
 canvas.addEventListener('lostpointercapture',endGesture,true);
 canvas.addEventListener('contextmenu',e=>{if($('refEditOn').checked)e.preventDefault();},true);
+$('refAutoDetail').onchange=()=>{$('refDetailSettings').hidden=!$('refAutoDetail').checked;};
 $('refEditOn').onchange=()=>{endGesture();editStatus($('refEditOn').checked?'Drag directly on your selected shape to sculpt.':'Sculpt off; camera navigation restored.');};
 $('refUndoVertex').textContent='Undo Geometry';
 $('refUndoVertex').onclick=()=>editStatus(bridge.undo()?'Geometry change undone.':'Nothing to undo yet.');

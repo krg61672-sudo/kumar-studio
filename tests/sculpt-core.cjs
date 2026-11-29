@@ -116,17 +116,33 @@ const { chromium } = require('playwright');
       return { positions: Array.from(geometry.attributes.position.array), indices: Array.from(geometry.index.array) };
     });
     const beforeStroke = await getGeometry();
-    await page.mouse.move(pathStart.x, pathStart.y);
-    await page.mouse.down();
-    await page.mouse.move(pathStart.x + 15, pathStart.y, { steps: 6 });
-    await page.mouse.up();
-    const afterStroke = await getGeometry();
-    assert(afterStroke.indices.length > beforeStroke.indices.length, 'Pointer stroke should refine the sphere');
-    assert(afterStroke.positions.every(Number.isFinite));
-    await page.evaluate(() => window.KumarShapeBridge.undo());
-    assert.deepEqual(await getGeometry(), beforeStroke);
-    await page.evaluate(() => window.KumarShapeBridge.redo());
-    assert.deepEqual(await getGeometry(), afterStroke);
+    const triangleCounts = {};
+    for (const [name, mode, size, collapse] of [
+      ['brush', 'brush', 20, false],
+      ['constant', 'constant', 20, false],
+      ['relative', 'relative', 3, false],
+      ['collapse', 'constant', 100, true]
+    ]) {
+      await page.evaluate(({ mode, size }) => {
+        document.querySelector('#refDetailMode').value = mode;
+        document.querySelector('#refDetailSize').value = String(size);
+      }, { mode, size });
+      await page.mouse.move(pathStart.x, pathStart.y);
+      await page.mouse.down();
+      await page.mouse.move(pathStart.x + 15, pathStart.y, { steps: 6 });
+      await page.mouse.up();
+      const afterStroke = await getGeometry();
+      assert(collapse ? afterStroke.indices.length < beforeStroke.indices.length : afterStroke.indices.length > beforeStroke.indices.length,
+        name + ' pointer stroke should change the sphere density');
+      assert(afterStroke.positions.every(Number.isFinite));
+      await page.evaluate(() => window.KumarShapeBridge.undo());
+      assert.deepEqual(await getGeometry(), beforeStroke);
+      await page.evaluate(() => window.KumarShapeBridge.redo());
+      assert.deepEqual(await getGeometry(), afterStroke);
+      triangleCounts[name] = afterStroke.indices.length / 3;
+      await page.evaluate(() => window.KumarShapeBridge.undo());
+    }
+    assert(new Set(Object.values(triangleCounts)).size > 1);
     const polygonCounts = await page.evaluate(async () => {
       const bridge = window.KumarShapeBridge, edit = bridge.edit;
       const count = () => new Set(edit.active().geometry.userData.polygons).size;
@@ -154,7 +170,7 @@ const { chromium } = require('playwright');
     });
     assert.deepEqual(polygonCounts, { cube: 24, secondLevel: 96, pentagon: 5, catmullClarkCorner: true });
     assert.deepEqual(errors, []);
-    console.log(JSON.stringify({ browser: browser.version(), previewMs, polygonCounts, trianglesBefore: beforeStroke.indices.length / 3, trianglesAfter: afterStroke.indices.length / 3, pageErrors: errors.length }));
+    console.log(JSON.stringify({ browser: browser.version(), previewMs, polygonCounts, trianglesBefore: beforeStroke.indices.length / 3, triangleCounts, pageErrors: errors.length }));
   } finally {
     await browser.close();
   }
