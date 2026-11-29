@@ -30,7 +30,15 @@ The published Studio URL returned HTTP 200 and its HTML matched the main branch 
 
 An ordinary sculpt stroke no longer writes an all-zero mask into the geometry. Clearing the final masked region also removes the empty mask. Chromium verified that an unmasked sphere can be subdivided after a sculpt stroke and that a genuinely masked sphere is rejected while its source geometry stays intact.
 
-Desktop WebKit coverage was added as a separate GitHub Actions job. The local WebKit binary downloaded successfully, but could not launch because the host lacks GTK, Graphene and GLES runtime libraries. A WebKit job result still needs to be checked.
+Desktop WebKit coverage was added as a separate GitHub Actions job. The local WebKit binary downloaded successfully, but could not launch because the host lacks GTK, Graphene and GLES runtime libraries. GitHub Actions run 46230421182 passed both the WebKit and Chromium/WASM jobs and published screenshot and WASM artifacts. WebKit reported zero uncaught page errors and generated the same 69,120-triangle preview in 331 ms on its runner.
+
+## Manual animation and controls regression
+
+The right joystick now defaults to the manual pose sequencer. Settings saved with the retired Motion Presets timeline load with the manual sequencer selected. The active browser QA workflow replaces legacy automatic-action assertions with current manual pose capture, playback, scrubbing, BVH input and animated GLB checks.
+
+Chromium passed the optional virtual mouse and independent joystick suite at desktop, phone portrait, tablet portrait and phone landscape sizes, including settings persistence and layout. Desktop passed Bevel, Loop Cut, Knife, quad retopology, Boolean Union and voxel remesh with Undo/Redo. The manual pose test used the official 163-joint MakeHuman fixture. A short authored sequence exported a GLB with 163 joints and 326 animation channels. Blender 4.3.2 independently processed that export as one rig, two meshes and one action. The processed animated GLB re-imported and played in Studio. Blender was used only to verify interchange. Arbitrary-mesh binding and ten-minute scene assembly were outside this fixture.
+
+The desktop stress test ran 40 edit/Undo/Redo cycles on a 41,184-triangle mesh. Its GC-sampled JS heap measured 12.2 MiB before and 12.3 MiB after. Desktop software-WebGL p95 frame interval during the edit workload was 150 ms. Physical GPU memory and mobile throughput remain unmeasured.
 
 ## Release checklist still open
 

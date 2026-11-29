@@ -22,7 +22,7 @@ const defaultSettings = {
   ...Object.fromEntries(Object.entries(channels).map(([key,row])=>[key,row[4]])),
   mouse:false, left:false, right:false, invertX:false, invertY:false, autoCenter:true,
   precisionEnabled:false, boostEnabled:false,
-  hand:'right', preset:'Normal', cameraMode:'orbit', editMode:'move', axis:'free', timeline:'motionTime',
+  hand:'right', preset:'Normal', cameraMode:'orbit', editMode:'move', axis:'free', timeline:'seqTime',
   panels:{mouse:{width:206,opacity:.94},left:{width:120,opacity:.9},right:{width:142,opacity:.9}}
 };
 const axes = ['x','y','z'];
@@ -44,7 +44,7 @@ function loadSettings() {
     for (const [key,values] of Object.entries({
       hand:['left','right'],preset:['Fine','Normal','Fast','Custom'],cameraMode:['orbit','pan','zoom'],
       editMode:['move','rotate','scale','sculpt','joint','pose','animation'],
-      axis:['free',...axes],timeline:['motionTime','seqTime','bvhTime']
+      axis:['free',...axes],timeline:['seqTime','bvhTime']
     })) if (values.includes(saved[key])) defaults[key]=saved[key];
     for (const key of Object.keys(defaults.panels)) {
       const panel=saved.panels?.[key];
@@ -623,7 +623,7 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
     });
   field(options,'Handed layout',hand);
   const timeline=selectControl(options,'Joystick timeline',[
-    ['motionTime','Motion presets'],['seqTime','Action sequencer'],['bvhTime','Motion capture']
+    ['seqTime','Manual pose sequencer'],['bvhTime','Motion capture']
   ],settings.timeline,value=>{stopStick('right');settings.timeline=value;persist();});
   field(options,'Animation target',timeline);
 
