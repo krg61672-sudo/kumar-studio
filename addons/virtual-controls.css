@@ -79,3 +79,13 @@ body.ks-pro input,body.ks-pro textarea,body.ks-pro [contenteditable=true]{
   -webkit-user-select:text!important;user-select:text!important;-webkit-touch-callout:default!important;
 }
 .ks-virtual .ks-pad,.ks-virtual header,.ks-virtual .ks-joystick-quick{touch-action:none;-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}
+
+/* Compact joystick panels: no long shortcut stack over inspector or canvas. */
+.ks-virtual .ks-stick-advanced{border:1px solid #62518a;border-radius:7px;padding:3px;background:#202436}
+.ks-virtual .ks-stick-advanced>summary{font-size:11px;min-height:27px;display:list-item;cursor:pointer;padding:5px;color:#e9dfff}
+.ks-virtual .ks-stick-advanced:not([open])>.ks-joystick-quick{display:none!important}
+.ks-virtual .ks-stick-advanced[open]{max-height:32dvh;overflow-y:auto;overscroll-behavior:contain}
+.ks-virtual .ks-stick-advanced[open]>.ks-joystick-quick{margin:4px 0}
+.ks-virtual.ks-stick-tight{max-width:110px!important}
+.ks-virtual.ks-stick-tight .ks-stick-advanced{max-height:80px;overflow:auto}
+.ks-virtual .ks-stick{height:clamp(64px,12dvh,90px)}
