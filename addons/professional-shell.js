@@ -76,11 +76,34 @@ const tools=[
  }]
 ];
 const toolLabels=['Select','Move','Rotate','Scale','Mesh','Edit','Sphere','Cylinder','Smooth','Mirror'];
-tools.forEach(([glyph,title,action],i)=>{const b=button(glyph,title,()=>{left.querySelectorAll('button').forEach(x=>x.classList.remove('selected'));b.classList.add('selected');action();});b.innerHTML='<span class="ks-tool-glyph">'+glyph+'</span><span class="ks-tool-label">'+toolLabels[i]+'</span>';if(i===0)b.classList.add('selected');left.append(b);});
+// Group tools by purpose without changing their existing actions.
+const toolGroups=[['TRANSFORM',0,4],['CREATE',4,5],['EDIT',5,6],['SHAPES',6,8],['FINISH',8,10]];
+const groupByIndex=new Map(toolGroups.map(([label,start])=>[start,label]));
+tools.forEach(([glyph,title,action],i)=>{if(groupByIndex.has(i)){const label=document.createElement('div');label.className='ks-tool-section';label.textContent=groupByIndex.get(i);left.append(label);}const b=button(glyph,title,()=>{left.querySelectorAll('button').forEach(x=>x.classList.remove('selected'));b.classList.add('selected');action();});b.innerHTML='<span class="ks-tool-glyph">'+glyph+'</span><span class="ks-tool-label">'+toolLabels[i]+'</span>';if(i===0)b.classList.add('selected');left.append(b);});
+// Search across the existing properties without hiding or deleting any tools.
+const search=document.createElement('input');search.id='ksToolSearch';search.type='search';search.placeholder='Find a tool…';search.setAttribute('aria-label','Search properties and tools');
+const searchHelp=document.createElement('div');searchHelp.id='ksSearchHelp';searchHelp.textContent='Search tools by name';
+inspector.insertBefore(search,aside);inspector.insertBefore(searchHelp,aside);
+const detailSearchState=new WeakMap();
+search.addEventListener('input',()=>{
+ const q=search.value.trim().toLowerCase();let matches=0;
+ for(const detail of aside.querySelectorAll('details')){
+  if(!detailSearchState.has(detail))detailSearchState.set(detail,detail.open);
+  const match=!q||detail.textContent.toLowerCase().includes(q);
+  detail.hidden=!match;
+  if(q&&match){detail.open=true;matches++;}
+  else if(!q){detail.open=detailSearchState.get(detail);}
+ }
+ for(const el of left.querySelectorAll('button')){
+  el.hidden=!!q&&!el.textContent.toLowerCase().includes(q)&&!el.title.toLowerCase().includes(q);
+  if(q&&!el.hidden)matches++;
+ }
+ searchHelp.textContent=q?(matches+' matching tool groups'):'Search tools by name';
+});
 const viewBar=document.createElement('div');viewBar.id='ksViewBar';viewBar.innerHTML='<div class="ks-view-modes"><button data-view="front">Front</button><button data-view="side">Side</button><button data-view="back">Back</button><button data-view="full">Full</button></div><span>◫ 3D VIEWPORT</span>';view.append(viewBar);
 viewBar.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>document.getElementById(b.dataset.view)?.click());
 function choose(name){
- mode=name;document.body.dataset.ksMode=name;tabs.querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.mode===name));
+ mode=name;document.body.dataset.ksMode=name;if(search.value){search.value='';search.dispatchEvent(new Event('input'));}tabs.querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.mode===name));
  const target=modes.find(x=>x[0]===name)?.[1];
  const navBtn=[...(nav?.querySelectorAll('button')||[])].find(b=>b.textContent.trim()===target);
  navBtn?.click();
@@ -197,6 +220,28 @@ body.ks-pro #ksInspector>aside{box-sizing:border-box;min-width:0!important;overf
 @media(max-width:700px){body.ks-pro #ksInspector{width:34vw;flex-basis:34vw}#ksInspector aside button,#ksInspector aside select{min-height:34px!important}}
 `;
 document.head.append(compactStyle);
+const clarityStyle=document.createElement('style');clarityStyle.id='ksClarityCss';clarityStyle.textContent=`
+/* Tablet-first workspace: tools remain visible and identifiable. */
+#ksProTools{scrollbar-width:thin;gap:2px!important;padding-top:4px!important}
+#ksProTools .ks-tool-section{width:100%;font-size:9px;font-weight:800;letter-spacing:.08em;color:#c6a4ef;padding:10px 2px 4px;border-top:1px solid #383347;text-align:center;flex:0 0 auto}
+#ksProTools .ks-tool-section:first-child{border:0;padding-top:3px}
+#ksProTools button{border:1px solid #383c49!important;min-height:49px!important;background:#242832!important}
+#ksProTools button.selected{background:#63469c!important;border-color:#bb9cf5!important;color:white!important}
+#ksProTools button[hidden]{display:none!important}
+#ksToolSearch{flex:0 0 auto;display:block;width:calc(100% - 16px);margin:9px 8px 3px;padding:10px 9px;background:#11151d;border:1px solid #8b70b6;border-radius:8px;color:white;font:13px system-ui;outline-offset:2px}
+#ksSearchHelp{flex:0 0 auto;padding:0 10px 6px;color:#aeb6c5;font:11px system-ui}
+#ksInspector aside details[hidden]{display:none!important}
+#ksInspector aside summary{cursor:pointer;min-height:26px}
+#ksInspector aside details[open]{border-color:#6f5b95!important}
+#ksViewBar{align-items:flex-start!important}
+#ksViewBar>span{display:none}
+#ksViewBar #ksCameraLockButton{margin-left:auto!important;flex:0 0 auto!important;box-shadow:0 2px 10px #0008}
+#ksViewBar .ks-view-modes{flex-wrap:wrap;max-width:calc(100% - 138px)}
+#ksPrimitiveDock{box-shadow:0 4px 12px #0007}
+#ksProTimeline{border-top:2px solid #615078}
+@media(max-width:1000px){#ksProTools{width:76px!important;flex-basis:76px!important}.ks-tool-label{font-size:10px!important}#ksProTools .ks-tool-section{font-size:8px}}
+@media(max-width:700px){#ksProTools{width:58px!important;flex-basis:58px!important}.ks-tool-label{font-size:9px!important}#ksViewBar #ksCameraLockButton{min-width:100px!important;font-size:11px!important}}
+`;document.head.append(clarityStyle);
 const resizeGrip=document.createElement('div');resizeGrip.id='ksInspectorResize';resizeGrip.title='Drag to resize properties';inspector.append(resizeGrip);
 let resizeStart=null;
 resizeGrip.addEventListener('pointerdown',e=>{resizeStart={x:e.clientX,w:inspector.getBoundingClientRect().width};resizeGrip.setPointerCapture(e.pointerId);e.preventDefault();});
