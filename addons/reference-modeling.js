@@ -336,7 +336,7 @@ function applyStroke(e){
   gesture.recorded=true;
  }
  if($('refAutoDetail').checked&&!['mask','unmask','grab','snake'].includes(mode)&&!sculptMasks.get(gesture.mesh.geometry)?.some(v=>v>0)){
-  if(edit.refineLocal(gesture.center,radius,Math.max(.004,radius/5),false))deformCache.delete(gesture.mesh);
+  const target=Math.max(.004,radius/5);const refined=edit.refineLocal(gesture.center,radius,target,false);const collapsed=edit.collapseLocal(gesture.center,radius,target*.35,false);if(refined||collapsed)deformCache.delete(gesture.mesh);
  }
  if(advancedStroke(mode,delta,radius,strength,e)){
   gesture.x=e.clientX;gesture.y=e.clientY;
