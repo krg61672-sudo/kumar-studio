@@ -2,6 +2,8 @@ name: Sculpt core WASM
 on:
   push:
     branches: [experimental/sculpt-core]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
