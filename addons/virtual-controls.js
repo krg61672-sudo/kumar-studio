@@ -335,10 +335,18 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
     // Clamp sticks to the actual 3D viewport, not the properties inspector.
     // Old saved positions are also constrained so updates fix existing layouts.
     const viewport=byId('view')?.getBoundingClientRect();
+    const inspector=byId('ksInspector')?.getBoundingClientRect();
+    // The inspector is a hard no-overlap boundary even if the canvas rect
+    // extends underneath it in a particular responsive layout.
+    const viewportRight=inspector&&inspector.width>40?Math.min(viewport?.right??innerWidth,inspector.left):viewport?.right??innerWidth;
     const isStick=key==='left'||key==='right';
     const minX=isStick&&viewport?Math.max(0,viewport.left+8):0;
-    const maxX=isStick&&viewport?Math.max(minX,viewport.right-node.offsetWidth-8):Math.max(0,innerWidth-node.offsetWidth);
+    const maxX=isStick&&viewport?Math.max(minX,viewportRight-node.offsetWidth-8):Math.max(0,innerWidth-node.offsetWidth);
     const desiredX=(panel.x??defaultX)*Math.max(0,innerWidth-node.offsetWidth);
+    if(isStick&&viewport&&viewportRight-minX<node.offsetWidth+8){
+      // Very narrow viewport: minimize rather than obscure the inspector.
+      node.classList.add('ks-stick-tight');
+    }else node.classList.remove('ks-stick-tight');
     node.style.left=clamp(desiredX,minX,maxX)+'px';
     const desiredY=(panel.y??defaultY)*Math.max(0,innerHeight-node.offsetHeight);
     const maxY=Math.max(0,innerHeight-node.offsetHeight-6);
@@ -668,6 +676,11 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
     renderSettings();persist();
   },'Toggle precision editing');
   precisionButton.setAttribute('aria-pressed',String(settings.precisionEnabled));
+  // Keep the editing joystick compact: advanced shortcuts are available on demand.
+  const advanced=document.createElement('details');advanced.className='ks-stick-advanced';
+  const advancedTitle=document.createElement('summary');advancedTitle.textContent='More editing tools';
+  advanced.append(advancedTitle,quickModes,quickAxes,safetyRow);
+  right.append(advanced);
   addStick('right',right);
   const feedback=document.createElement('output');feedback.className='ks-virtual-feedback';
   feedback.setAttribute('aria-live','polite');
@@ -845,6 +858,14 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
   });
   window.addEventListener('blur',stopAll);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAll();});
+  // Reposition after workspace sidebars open/close or are resized.
+  const inspectorNode=byId('ksInspector');
+  if(inspectorNode&&typeof ResizeObserver!=='undefined'){
+    const observer=new ResizeObserver(()=>{
+      if(settings.left)place('left');
+      if(settings.right)place('right');
+    });observer.observe(inspectorNode);
+  }
   window.addEventListener('resize',renderSettings);
   let previousWorkspace=document.body.dataset.ksMode;
   new MutationObserver(()=>{
