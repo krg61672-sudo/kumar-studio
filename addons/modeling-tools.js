@@ -1430,21 +1430,12 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
           if (mode.value === 'vertex' && selection?.mesh === mesh) {
             const updatedFaces = readMesh(geometry);
             const updatedAdjacency = topology(updatedFaces);
-            const updatedCorners = component.corners.map(oldCorner => {
-              const index = indices.find(i => {
-                const p = new THREE.Vector3().fromBufferAttribute(geometry.attributes.position, i);
-                return p.distanceToSquared(oldCorner.p) < 1e-12;
-              });
-              return index === undefined ? null : {
-                ...oldCorner, p: new THREE.Vector3().fromBufferAttribute(geometry.attributes.position, index)
-              };
-            }).filter(Boolean);
-            // Original vertex coordinates may have changed, so match using
-            // the recorded vertex indices rather than the old positions.
-            if (!updatedCorners.length && indices.length) {
-              updatedCorners.push({...component.corners[0],
-                p:new THREE.Vector3().fromBufferAttribute(geometry.attributes.position,indices[0])});
-            }
+            const updatedCorners = indices.length
+            ? [...new Map(indices.map(i => {
+                const p=new THREE.Vector3().fromBufferAttribute(geometry.attributes.position,i);
+                return [p.toArray().join(','),{...component.corners[0],p}];
+              })).values()]
+            : component.corners;
             selection={...component,geometry,faces:updatedFaces,adjacency:updatedAdjacency,
               corners:updatedCorners};
             drawSelection();syncGizmo();
