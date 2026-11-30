@@ -369,8 +369,27 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
     const visibleBottom=visibleTop+(visual?visual.height:innerHeight);
     const timeline=byId('ksProTimeline')?.getBoundingClientRect();
     const bottomLimit=timeline&&timeline.top>visibleTop+100?Math.min(visibleBottom,timeline.top):visibleBottom;
+    // Primitive creation buttons form a bottom viewport toolbar in Modeling.
+    // They are not part of ksProTimeline. Keep both sticks ABOVE that toolbar
+    // rather than merely above the timeline (physical iPad overlap regression).
+    let toolbarTop=bottomLimit;
+    if(isStick){
+      const primitiveLabels=new Set(['sphere','cylinder','capsule','cube','box','human']);
+      for(const button of document.querySelectorAll('button')){
+        if(button.closest('.ks-virtual')||button.hidden)continue;
+        const label=(button.textContent||'').trim().toLowerCase().replace(/^[^a-z]+/,'');
+        if(!primitiveLabels.has(label))continue;
+        const rect=button.getBoundingClientRect();
+        if(rect.width<30||rect.height<18||rect.bottom<=visibleTop||rect.top>=visibleBottom)continue;
+        // Only buttons in the bottom viewport lane, not inspector controls.
+        if(rect.top<visibleTop+(visibleBottom-visibleTop)*.55)continue;
+        if(viewport&&rect.left>=viewportRight)continue;
+        toolbarTop=Math.min(toolbarTop,rect.top);
+      }
+    }
+    const safeBottom=isStick?Math.min(bottomLimit,toolbarTop):bottomLimit;
     const minY=visibleTop+8;
-    const maxY=Math.max(minY,bottomLimit-node.offsetHeight-10);
+    const maxY=Math.max(minY,safeBottom-node.offsetHeight-10);
     const desiredY=(panel.y??defaultY)*Math.max(0,innerHeight-node.offsetHeight);
     node.style.top=clamp(desiredY,minY,maxY)+'px';
     // When all three touch controls are enabled, keep the virtual mouse clear
