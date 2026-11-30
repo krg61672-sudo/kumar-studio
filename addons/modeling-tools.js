@@ -304,7 +304,7 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
   function clearMarkers() {
     for (const item of [...markers.children]) {
       markers.remove(item);
-      if (item.isLine) item.geometry.dispose();
+      if (item.isLine || item.userData.ksEdgeHighlight) item.geometry.dispose();
       if (item.userData.objectOutline) item.material.dispose();
     }
   }
@@ -336,6 +336,18 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
     const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points), outlineMaterial);
     lines.renderOrder = 41;
     markers.add(lines);
+    // WebGL ignores LineBasicMaterial.linewidth on iPad Safari.
+    // Draw a narrow solid yellow tube so the selected edge stays visible.
+    if (mode.value === 'edge') for (let i=0;i<points.length;i+=2) {
+      const a=points[i], b=points[i+1], delta=b.clone().sub(a);
+      if (delta.lengthSq()<1e-12) continue;
+      const tube=new THREE.Mesh(new THREE.CylinderGeometry(.009,.009,delta.length(),6),markerMaterial);
+      tube.position.copy(a).add(b).multiplyScalar(.5);
+      tube.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());
+      tube.renderOrder=42;
+      tube.userData.ksEdgeHighlight=true;
+      markers.add(tube);
+    }
   }
 
   function syncGizmo() {
@@ -1424,21 +1436,22 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
         if (!changed || !group.children.includes(mesh) || mesh.geometry!==geometry) return;
         if(component){
           geometry.computeVertexNormals();geometry.computeBoundingBox();geometry.computeBoundingSphere();
-          // Keep vertex selection across separate joystick gestures.
-          // Geometry is modified in place; refresh the selected corner coordinates
-          // so the next gesture can find the newly positioned vertex.
-          if (mode.value === 'vertex' && selection?.mesh === mesh) {
-            const updatedFaces = readMesh(geometry);
-            const updatedAdjacency = topology(updatedFaces);
-            const updatedCorners = indices.length
-            ? [...new Map(indices.map(i => {
-                const p=new THREE.Vector3().fromBufferAttribute(geometry.attributes.position,i);
-                return [p.toArray().join(','),{...component.corners[0],p}];
-              })).values()]
-            : component.corners;
-            selection={...component,geometry,faces:updatedFaces,adjacency:updatedAdjacency,
-              corners:updatedCorners};
-            drawSelection();syncGizmo();
+          // Preserve vertex AND edge selections after in-place joystick edits.
+          // Rebuild selection positions from the transformed buffer indices.
+          if (['vertex','edge'].includes(mode.value) && selection?.mesh === mesh) {
+            const updatedFaces=readMesh(geometry);
+            const updatedAdjacency=topology(updatedFaces);
+            const updatedCorners=[...new Map(indices.map(i=>{
+              const p=new THREE.Vector3().fromBufferAttribute(geometry.attributes.position,i);
+              return [p.toArray().join(','),{...component.corners[0],p}];
+            })).values()];
+            if (updatedCorners.length) {
+              const updatedEdges=mode.value==='edge' && updatedCorners.length>=2
+                ? [{a:updatedCorners[0],b:updatedCorners[1],key:'joystick-selected-edge'}] : [];
+              selection={...component,geometry,faces:updatedFaces,adjacency:updatedAdjacency,
+                corners:updatedCorners,edges:updatedEdges};
+              drawSelection();syncGizmo();
+            } else resetSelection();
           } else resetSelection();
         } else drawSelection();
         document.dispatchEvent(new Event('ks-modeling-geometry'));
