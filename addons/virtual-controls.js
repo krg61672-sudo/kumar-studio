@@ -389,7 +389,15 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
     }
     const safeBottom=isStick?Math.min(bottomLimit,toolbarTop):bottomLimit;
     const minY=visibleTop+8;
-    const maxY=Math.max(minY,safeBottom-node.offsetHeight-10);
+    // Keep sticks in the upper viewport lane: the lower canvas edge contains
+    // primitive creation buttons that are not always represented as <button>.
+    // This geometric guard works for both DOM and custom-rendered toolbars.
+    const viewportTop=viewport?Math.max(visibleTop,viewport.top):visibleTop;
+    const viewportBottom=viewport?Math.min(safeBottom,viewport.bottom):safeBottom;
+    const upperLaneBottom=isStick
+      ?viewportTop+Math.max(0,viewportBottom-viewportTop)*0.72
+      :safeBottom;
+    const maxY=Math.max(minY,Math.min(safeBottom,upperLaneBottom)-node.offsetHeight-10);
     const desiredY=(panel.y??defaultY)*Math.max(0,innerHeight-node.offsetHeight);
     node.style.top=clamp(desiredY,minY,maxY)+'px';
     // When all three touch controls are enabled, keep the virtual mouse clear
