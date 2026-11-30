@@ -822,21 +822,25 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
     cancelAnimationFrame(frame);frame=0;lastFrame=0;
   }
 
-  // One-tap dual-joystick mode; native viewport gestures remain locked while
-  // the left stick still moves the camera explicitly.
+  // Only restore a camera lock that this dual-joystick toggle changed.
+  // Otherwise switching joysticks OFF must not leave touch orbit disabled.
+  let dualAutoLockedCamera=false;
   const dualButton=makeButton('🎮 Dual Joystick OFF',header,()=>{
     const enable=!(settings.left&&settings.right);
+    const lock=document.getElementById('ksCameraLockButton');
     if(enable){
       settings.left=true;settings.right=true;settings.mouse=false;
       stopPanel('mouse');
-      const lock=document.getElementById('ksCameraLockButton');
-      if(lock&&lock.getAttribute('aria-pressed')!=='true')lock.click();
+      dualAutoLockedCamera=!!lock&&lock.getAttribute('aria-pressed')!=='true';
+      if(dualAutoLockedCamera)lock.click();
     }else{
       stopStick('left');stopStick('right');
       settings.left=false;settings.right=false;
+      if(dualAutoLockedCamera&&lock&&lock.getAttribute('aria-pressed')==='true')lock.click();
+      dualAutoLockedCamera=false;
     }
     renderSettings();persist();
-    status.textContent=enable?'Dual joystick ON: left camera, right editing.':'Dual joystick OFF.';
+    status.textContent=enable?'Dual joystick ON: left camera, right editing.':'Dual joystick OFF: previous touch camera mode restored.';
   },'Turn both joysticks on or off');
   dualButton.id='ksDualJoystickButton';
   const heading=document.createElement('h2');heading.textContent='Virtual controls';options.append(heading);
