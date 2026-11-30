@@ -468,7 +468,7 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
     syncGizmo();
   }
 
-  function replaceGeometry(mesh, geometry, remove) {
+  function replaceGeometry(mesh, geometry, remove, preserveComponentSelection = false) {
     if (mesh !== active() || !group.children.includes(mesh)) {
       geometry.dispose();
       throw Error('The selected mesh changed while the tool was running.');
@@ -484,7 +484,20 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
       remove.material.dispose();
     }
     document.dispatchEvent(new Event('ks-modeling-geometry'));
-    resetSelection();
+    // A joystick component transform replaces the BufferGeometry on every move.
+    // Keep the selected vertices bound to the new geometry instead of clearing
+    // them each time the user releases the stick.
+    if (preserveComponentSelection && selection?.mesh === mesh && mode.value === 'vertex') {
+      const faces = readMesh(geometry);
+      const adjacency = topology(faces);
+      const oldPoints = selection.corners.map(c => c.p);
+      const allCorners = [...new Map(faces.flat().map(c => [c.p.toArray().join(','), c])).values()];
+      const corners = oldPoints.map(p => allCorners.reduce((best,c) =>
+        !best || c.p.distanceToSquared(p) < best.p.distanceToSquared(p) ? c : best, null));
+      selection = {...selection, geometry, faces, adjacency, corners, edges: []};
+      drawSelection();
+      syncGizmo();
+    } else resetSelection();
     if(hadModifiers)modifierStatus.textContent='Modifier stack applied before the destructive mesh edit.';
   }
 
@@ -1176,7 +1189,7 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
       transformed.polygon = face.polygon;
       return transformed;
     });
-    replaceGeometry(mesh, writeMesh(changed));
+    replaceGeometry(mesh, writeMesh(changed), undefined, true);
   }
 
   for (const axis of 'xyz') {
