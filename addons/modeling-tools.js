@@ -317,6 +317,45 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
     markers.add(marker);
   }
 
+  // Screen-space edge overlay: fixed CSS-pixel width regardless of zoom.
+  // It is visual-only and never changes the mesh or selection geometry.
+  const edgeOverlay=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  edgeOverlay.setAttribute('aria-hidden','true');
+  edgeOverlay.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden;z-index:5';
+  canvas.parentElement.append(edgeOverlay);
+  function updateEdgeOverlay(){
+    const selected=current();
+    const visible=editing() && mode.value==='edge' && selected?.edges?.length;
+    if(!visible){edgeOverlay.replaceChildren();}
+    else {
+      const bounds=canvas.getBoundingClientRect();
+      const parent=canvas.parentElement.getBoundingClientRect();
+      while(edgeOverlay.childNodes.length<selected.edges.length){
+        const line=document.createElementNS('http://www.w3.org/2000/svg','line');
+        line.setAttribute('stroke','#ffcf00');
+        line.setAttribute('stroke-width','2');
+        line.setAttribute('stroke-linecap','round');
+        line.setAttribute('vector-effect','non-scaling-stroke');
+        edgeOverlay.append(line);
+      }
+      while(edgeOverlay.childNodes.length>selected.edges.length)edgeOverlay.lastChild.remove();
+      selected.mesh.updateWorldMatrix(true,false);
+      selected.edges.forEach((edge,i)=>{
+        const a=edge.a.p.clone().applyMatrix4(selected.mesh.matrixWorld).project(camera);
+        const b=edge.b.p.clone().applyMatrix4(selected.mesh.matrixWorld).project(camera);
+        const line=edgeOverlay.childNodes[i];
+        if(a.z>1||b.z>1){line.setAttribute('visibility','hidden');return;}
+        line.setAttribute('visibility','visible');
+        line.setAttribute('x1',String(bounds.left-parent.left+(a.x+1)*bounds.width/2));
+        line.setAttribute('y1',String(bounds.top-parent.top+(1-a.y)*bounds.height/2));
+        line.setAttribute('x2',String(bounds.left-parent.left+(b.x+1)*bounds.width/2));
+        line.setAttribute('y2',String(bounds.top-parent.top+(1-b.y)*bounds.height/2));
+      });
+    }
+    requestAnimationFrame(updateEdgeOverlay);
+  }
+  requestAnimationFrame(updateEdgeOverlay);
+
   function drawSelection() {
     clearMarkers();
     const selected = current();
@@ -334,28 +373,10 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
     if (mode.value === 'vertex') corners.forEach(v => addMarker(mesh.localToWorld(v.p.clone())));
     if (!edges.length) return;
     const points = edges.flatMap(({a, b}) => [a, b].map(v => mesh.localToWorld(v.p.clone())));
-    const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points), outlineMaterial);
-    lines.renderOrder = 41;
-    markers.add(lines);
-    // WebGL ignores LineBasicMaterial.linewidth on iPad Safari.
-    // Draw a narrow solid yellow tube so the selected edge stays visible.
-    if (mode.value === 'edge') for (let i=0;i<points.length;i+=2) {
-      const a=points[i], b=points[i+1], delta=b.clone().sub(a);
-      if (delta.lengthSq()<1e-12) continue;
-      // Place the visible stroke slightly toward the camera to avoid the
-      // selected edge being hidden inside the cube surface.
-      const cameraOffset=camera.position.clone().sub(a.clone().add(b).multiplyScalar(.5))
-        .normalize().multiplyScalar(.025);
-      const highlightMaterial=new THREE.MeshBasicMaterial({
-        color:0xffd400,depthTest:false,depthWrite:false,transparent:false
-      });
-      const tube=new THREE.Mesh(new THREE.CylinderGeometry(.004,.004,delta.length(),8),
-        highlightMaterial);
-      tube.position.copy(a).add(b).multiplyScalar(.5).add(cameraOffset);
-      tube.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());
-      tube.renderOrder=1000;
-      tube.userData.ksEdgeHighlight=true;
-      markers.add(tube);
+    if (mode.value !== 'edge') {
+      const lines=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points),outlineMaterial);
+      lines.renderOrder=41;
+      markers.add(lines);
     }
   }
 
