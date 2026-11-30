@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kumar Studio V5.0</title>
-<link rel="stylesheet" href="./addons/virtual-controls.css">
+<link rel="stylesheet" href="./addons/virtual-controls.css?v=2c7d09f">
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#0c1220;color:#eee;font:14px Arial}
@@ -196,7 +196,7 @@ window.addEventListener('unhandledrejection',event=>window.dispatchEvent(new Err
 <script type="module">
 import * as THREE from 'three';
 import { mountModelingTools } from './addons/modeling-tools.js';
-import { mountVirtualControls } from './addons/virtual-controls.js';
+import { mountVirtualControls } from './addons/virtual-controls.js?v=2c7d09f';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 
 const $=id=>document.getElementById(id);
