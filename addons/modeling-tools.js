@@ -305,6 +305,7 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
     for (const item of [...markers.children]) {
       markers.remove(item);
       if (item.isLine || item.userData.ksEdgeHighlight) item.geometry.dispose();
+      if (item.userData.ksEdgeHighlight) item.material.dispose();
       if (item.userData.objectOutline) item.material.dispose();
     }
   }
@@ -341,10 +342,18 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
     if (mode.value === 'edge') for (let i=0;i<points.length;i+=2) {
       const a=points[i], b=points[i+1], delta=b.clone().sub(a);
       if (delta.lengthSq()<1e-12) continue;
-      const tube=new THREE.Mesh(new THREE.CylinderGeometry(.009,.009,delta.length(),6),markerMaterial);
-      tube.position.copy(a).add(b).multiplyScalar(.5);
+      // Place the visible stroke slightly toward the camera to avoid the
+      // selected edge being hidden inside the cube surface.
+      const cameraOffset=camera.position.clone().sub(a.clone().add(b).multiplyScalar(.5))
+        .normalize().multiplyScalar(.025);
+      const highlightMaterial=new THREE.MeshBasicMaterial({
+        color:0xffd400,depthTest:false,depthWrite:false,transparent:false
+      });
+      const tube=new THREE.Mesh(new THREE.CylinderGeometry(.025,.025,delta.length(),8),
+        highlightMaterial);
+      tube.position.copy(a).add(b).multiplyScalar(.5).add(cameraOffset);
       tube.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());
-      tube.renderOrder=42;
+      tube.renderOrder=1000;
       tube.userData.ksEdgeHighlight=true;
       markers.add(tube);
     }
