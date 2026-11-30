@@ -726,7 +726,7 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
     if (event.pointerType === 'touch' && editing() && !busy && !['off','object'].includes(mode.value)) {
       componentTouches.add(event.pointerId);
       // Two-finger gestures belong to OrbitControls, not component editing.
-      controls.enabled = componentTouches.size >= 2;
+      controls.enabled = !interaction;
     }
     if (!event.isPrimary) {
       pendingTap = undefined;
@@ -744,7 +744,7 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
         return;
       }
     }
-    if (mode.value !== 'object') controls.enabled = false;
+    if (mode.value !== 'object' && event.pointerType !== 'touch') controls.enabled = false;
     // TransformControls updates its axis for touch before firing mouseDown.
     pendingTap = {id: event.pointerId, x: event.clientX, y: event.clientY, additive};
     if (additive) event.stopImmediatePropagation();
@@ -756,7 +756,7 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
     if (!event.isPrimary) {
       pendingTap = undefined;
       componentTouches.delete(event.pointerId);
-      controls.enabled = !interaction && componentTouches.size !== 1;
+      controls.enabled = !interaction;
       if (interaction) event.stopImmediatePropagation();
       return;
     }
@@ -764,7 +764,7 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
     pendingTap = undefined;
     if (event.pointerType === 'touch') componentTouches.delete(event.pointerId);
     if (componentTouches.size) {
-      controls.enabled = componentTouches.size >= 2;
+      controls.enabled = !interaction;
       return;
     }
     if (interaction) return;
