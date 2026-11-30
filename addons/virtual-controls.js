@@ -388,15 +388,19 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
       }
     }
     const safeBottom=isStick?Math.min(bottomLimit,toolbarTop):bottomLimit;
-    const minY=visibleTop+8;
-    // Keep sticks in the upper viewport lane: the lower canvas edge contains
-    // primitive creation buttons that are not always represented as <button>.
-    // This geometric guard works for both DOM and custom-rendered toolbars.
+    // Never let a stick cover the header, camera lock or viewport mode buttons.
+    // Previously a tall panel made maxY smaller than the viewport's top edge,
+    // causing it to jump over the header on iPad landscape.
     const viewportTop=viewport?Math.max(visibleTop,viewport.top):visibleTop;
     const viewportBottom=viewport?Math.min(safeBottom,viewport.bottom):safeBottom;
-    const upperLaneBottom=isStick
-      ?viewportTop+Math.max(0,viewportBottom-viewportTop)*0.72
-      :safeBottom;
+    const minY=isStick?viewportTop+62:visibleTop+8;
+    const availableHeight=Math.max(115,viewportBottom-minY-12);
+    if(isStick){
+      node.style.maxHeight=availableHeight+'px';
+      body.style.overflowY='auto';
+      body.style.minHeight='0';
+    }
+    const upperLaneBottom=isStick?viewportBottom:safeBottom;
     const maxY=Math.max(minY,Math.min(safeBottom,upperLaneBottom)-node.offsetHeight-10);
     const desiredY=(panel.y??defaultY)*Math.max(0,innerHeight-node.offsetHeight);
     node.style.top=clamp(desiredY,minY,maxY)+'px';
