@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kumar Studio V5.0</title>
-<link rel="stylesheet" href="./addons/virtual-controls.css?v=dc041238">
+
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#0c1220;color:#eee;font:14px Arial}
@@ -206,7 +206,7 @@ body:not([data-ks-mode="Modeling"]) #ksQuickHistory{display:none}
 <script type="module">
 import * as THREE from 'three';
 import { mountModelingTools } from './addons/modeling-tools.js?v=461ee74a';
-import { mountVirtualControls } from './addons/virtual-controls.js?v=49dfa2e2';
+
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 
 const $=id=>document.getElementById(id);
@@ -250,8 +250,12 @@ function mountCameraInputMode(){
 }
 // Explicit viewport camera lock for touch modeling and sculpting.
 // Independent of edit-mode OrbitControls requests; persisted on this device.
-let ksCameraLocked=true;
-try{ksCameraLocked=localStorage.getItem('ks-camera-lock')!=='0';}catch{}
+// Finger-first default: camera is available to two-finger navigation.
+let ksCameraLocked=false;
+// OrbitControls must not consume a one-finger editing stroke.
+// Two fingers rotate the camera and pinch to zoom.
+controls.touches.ONE = undefined;
+controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
 function ksApplyCameraLock(){
  joystickOnly=ksCameraLocked;
  const toggle=document.getElementById('ksJoystickCameraOnly');
@@ -3190,7 +3194,7 @@ window.addEventListener('load', () => {
  const modeling=mountModelingTools({
   scene, camera, renderer, controls, bridge, group:referenceShapeGroup, saveHistory:saveModelingHistory
  });
- mountVirtualControls({canvas:renderer.domElement,camera,controls,bridge,modeling,hasRig:()=>!!posed});
+ // Finger-first mode: legacy floating mouse and joystick handlers are not mounted.
 });
 })();
 
