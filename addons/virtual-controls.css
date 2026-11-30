@@ -105,3 +105,9 @@ body.ks-pro input,body.ks-pro textarea,body.ks-pro [contenteditable=true]{
 #ksVirtual-left>div,#ksVirtual-right>div{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 #ksVirtual-left .ks-stick,#ksVirtual-right .ks-stick{min-height:66px;flex-shrink:0}
 @media(max-height:650px){#ksVirtual-left,#ksVirtual-right{max-height:55dvh}#ksVirtual-left .ks-stick,#ksVirtual-right .ks-stick{height:70px}}
+
+/* iPad Safari: editing stick must receive drags, not a nested scrolling gesture. */
+#ksVirtual-right>div{overflow:visible!important;touch-action:none!important}
+#ksVirtual-right .ks-stick{touch-action:none!important;overscroll-behavior:none!important;position:relative;z-index:2;min-height:84px!important;height:84px!important}
+#ksVirtual-right .ks-stick span{position:absolute;left:50%;top:50%;margin-left:-15px;margin-top:-15px;display:block;will-change:transform;pointer-events:none!important}
+#ksVirtual-right{overflow:visible!important}
