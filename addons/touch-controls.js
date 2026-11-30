@@ -23,7 +23,7 @@ make('Full','Full body camera view',()=>document.getElementById('full')?.click()
 make('−','Decrease selected joint axis',()=>adjust(-1));
 make('+','Increase selected joint axis',()=>adjust(1));
 view.appendChild(bar);
-const hint=document.createElement('div');hint.id='ksTouchHint';hint.textContent='Drag: orbit • Pinch: zoom • Two fingers: pan';view.appendChild(hint);
+const hint=document.createElement('div');hint.id='ksTouchHint';hint.textContent='One finger: select / edit • Two fingers: orbit • Pinch: zoom';view.appendChild(hint);
 const axisControls=['rx','ry','rz'];let activeAxis='rx',step=1;
 const settings=document.createElement('div');settings.id='ksTouchFine';settings.style.cssText='display:flex;align-items:center;gap:6px;margin:8px 0;flex-wrap:wrap';
 settings.innerHTML='<span style="font-size:12px;color:#f3cf91">Finger fine control</span><select id="ksTouchAxis" aria-label="Rotation axis" style="width:auto;flex:1;min-width:65px"><option value="rx">X</option><option value="ry">Y</option><option value="rz">Z</option></select><select id="ksTouchStep" aria-label="Rotation step" style="width:auto;flex:1;min-width:75px"><option value="0.1">0.1°</option><option value="1" selected>1°</option><option value="5">5°</option></select>';

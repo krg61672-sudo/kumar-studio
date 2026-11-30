@@ -1,13 +1,14 @@
-name: Touch edit browser QA
+name: Finger-only browser QA
 on:
   workflow_dispatch:
   push:
     paths:
       - 'addons/modeling-tools.js'
-      - 'addons/virtual-controls.js'
+      - 'addons/reference-modeling.js'
+      - 'addons/touch-controls.js'
       - 'addons/professional-shell.js'
       - 'studio-v5.0.html'
-      - 'tests/virtual-controls.cjs'
+      - 'tests/finger-touch.cjs'
       - 'tests/natural-movement.cjs'
       - '.github/workflows/touch-edit-qa.yml'
 permissions:
@@ -28,14 +29,14 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/makehumancommunity/makehuman/master/makehuman/data/3dobjs/base.obj -o /tmp/ks-base.obj
           curl -fsSL https://raw.githubusercontent.com/makehumancommunity/makehuman/master/makehuman/data/rigs/default.mhskel -o /tmp/ks-default.mhskel
           curl -fsSL https://raw.githubusercontent.com/makehumancommunity/makehuman/master/makehuman/data/rigs/default_weights.mhw -o /tmp/ks-default_weights.mhw
-      - name: Run touch editing and virtual controls in software WebGL
+      - name: Run finger touch editing in software WebGL
         env:
           KUMAR_QA_DEPS: /tmp/ks-deps
           KUMAR_QA_ASSETS: /tmp
         run: |
           for device in phone tablet landscape desktop; do
             echo "Testing $device viewport"
-            node tests/virtual-controls.cjs "$device"
+            node tests/finger-touch.cjs "$device"
           done
   natural-movement:
     runs-on: ubuntu-latest

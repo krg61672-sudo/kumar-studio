@@ -272,7 +272,8 @@ $("refMaskClear").onclick=()=>{const g=edit.active()?.geometry;if(g){bridge.chec
 function advancedStroke(mode,delta,radius,strength,e){
  const mesh=edit.active(),g=mesh?.geometry,a=g?.attributes.position;
  if(!a||mesh!==gesture.mesh||a.count>150000||g.morphAttributes.position?.length||mesh.isSkinnedMesh)return false;
- let mask=sculptMasks.get(g);if(!mask||mask.length!==a.count){mask=new Float32Array(a.count);sculptMasks.set(g,mask);}
+ let mask=sculptMasks.get(g);if(!mask||mask.length!==a.count)mask=new Float32Array(a.count);
+ if(mode==='mask'||mode==='unmask')sculptMasks.set(g,mask);
  const src=Float32Array.from(a.array), c=gesture.center,n=gesture.normal;
  // Weld coincident corners for neighborhood smoothing, including non-indexed meshes.
  let smoothData=null;

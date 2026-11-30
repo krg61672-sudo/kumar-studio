@@ -85,6 +85,7 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
   const gizmo = new TransformControls(camera, canvas);
   const anchor = new THREE.Object3D();
   const markers = new THREE.Group();
+  markers.name = 'KumarSelectionMarkers';
   const dotGeometry = new THREE.SphereGeometry(.008, 8, 6);
   const markerMaterial = new THREE.MeshBasicMaterial({color: 0xffce63, depthTest: false});
   const outlineMaterial = new THREE.LineBasicMaterial({color: 0xffce63, depthTest: false});
@@ -100,7 +101,9 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
   knifeOverlay.style.cssText = 'display:none;position:absolute;pointer-events:none;z-index:6';
   canvas.parentElement.append(knifeOverlay);
   let selection, interaction, pendingTap, knifeDrag, retopoMesh, lastLoop;
-  const componentTouches = new Set();
+  const touchPointers = new Set();
+  const touchPositions = new Map();
+  let cameraGesture;
   let knifePoints = [], knifeHover;
   const selectedObjects = new Set();
   const surfaceTrees = new WeakMap();
@@ -325,7 +328,7 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
   canvas.parentElement.append(edgeOverlay);
   function updateEdgeOverlay(){
     const selected=current();
-    const visible=editing() && mode.value==='edge' && selected?.edges?.length;
+    const visible=editing() && selected?.kind==='edge' && selected?.edges?.length;
     if(!visible){edgeOverlay.replaceChildren();}
     else {
       const bounds=canvas.getBoundingClientRect();
@@ -370,10 +373,10 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
     }
     if (!selected) return;
     const {mesh, corners, edges} = selected;
-    if (mode.value === 'vertex') corners.forEach(v => addMarker(mesh.localToWorld(v.p.clone())));
+    if (selected.kind === 'vertex') corners.forEach(v => addMarker(mesh.localToWorld(v.p.clone())));
     if (!edges.length) return;
     const points = edges.flatMap(({a, b}) => [a, b].map(v => mesh.localToWorld(v.p.clone())));
-    if (mode.value !== 'edge') {
+    if (selected.kind !== 'edge') {
       const lines=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points),outlineMaterial);
       lines.renderOrder=41;
       markers.add(lines);
@@ -386,9 +389,9 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
     gizmo.enabled = false;
     const mesh = active();
     if (!editing() || !mesh?.visible || busy) return;
-    if (mode.value === 'object') gizmo.attach(mesh);
     const selected = current();
-    if (selected) {
+    if (mode.value === 'object' && !selected) gizmo.attach(mesh);
+    if (selected && selected.kind === mode.value) {
       const center = selected.corners.reduce((sum, v) => sum.add(v.p), new THREE.Vector3())
         .divideScalar(selected.corners.length);
       anchor.position.copy(mesh.localToWorld(center));
@@ -412,7 +415,9 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
   }
 
   function updateViewport() {
-    componentTouches.clear();
+    touchPointers.clear();
+    touchPositions.clear();
+    cameraGesture = undefined;
     controls.enabled = true;
     if (editing() && mode.value === 'retopo') {
       field('ksRetopoTools').open = true;
@@ -422,7 +427,8 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
       field('ksKnifeTools').open = true;
       report('Drag or tap points on the viewport, then confirm the cut.');
     }
-    resetSelection();
+    drawSelection();
+    syncGizmo();
   }
 
   mode.addEventListener('change', () => {
@@ -504,10 +510,48 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
       report('Selection cleared.');
       return;
     }
-    selection = {mesh, geometry, faces, adjacency, region, corners, edges};
+    selection = {mesh, geometry, faces, adjacency, region, corners, edges, kind:mode.value};
     report(mode.selectedOptions[0].textContent + ' selected.');
     drawSelection();
     syncGizmo();
+  }
+
+  function rebindSelection(mesh, geometry, previous, expectedPoints) {
+    if (!previous || previous.mesh !== mesh) return false;
+    const selectedKind=previous.kind||mode.value;
+    const faces = readMesh(geometry), adjacency = topology(faces);
+    const allCorners = [...new Map(faces.flat().map(c => [c.p.toArray().join(','), c])).values()];
+    const nearest = point => allCorners.reduce((best, corner) =>
+      !best || corner.p.distanceToSquared(point) < best.p.distanceToSquared(point) ? corner : best, null);
+    const region = new Set([...previous.region].filter(face => face >= 0 && face < faces.length));
+    let corners, edges;
+    if (selectedKind === 'vertex') {
+      corners = [...new Map(expectedPoints.map(nearest).filter(Boolean)
+        .map(c => [c.p.toArray().join(','), c])).values()];
+      edges = [];
+    } else if (selectedKind === 'edge') {
+      corners = [...new Map(expectedPoints.map(nearest).filter(Boolean)
+        .map(c => [c.p.toArray().join(','), c])).values()];
+      edges = [];
+      for (const list of adjacency.edges.values()) {
+        const edge = list[0];
+        if (corners.some(c => c.p.distanceToSquared(edge.a.p) < 1e-12) &&
+            corners.some(c => c.p.distanceToSquared(edge.b.p) < 1e-12)) edges.push(edge);
+      }
+      if (!edges.length && corners.length >= 2) {
+        edges = [{a:corners[0],b:corners[1],key:[corners[0].p,corners[1].p]
+          .map(p=>p.toArray().map(v=>Math.round(v*1e6)).join(',')).sort().join('|')}];
+      }
+    } else {
+      edges = boundaryEdges(adjacency, region);
+      corners = [...new Map([...region].flatMap(face => faces[face] || [])
+        .map(c => [c.p.toArray().join(','), c])).values()];
+    }
+    if (!corners?.length) return false;
+    selection = {...previous, mesh, geometry, faces, adjacency, region, corners, edges, kind:selectedKind};
+    drawSelection();
+    syncGizmo();
+    return true;
   }
 
   function replaceGeometry(mesh, geometry, remove, preserveComponentSelection = false) {
@@ -526,19 +570,8 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
       remove.material.dispose();
     }
     document.dispatchEvent(new Event('ks-modeling-geometry'));
-    // A joystick component transform replaces the BufferGeometry on every move.
-    // Keep the selected vertices bound to the new geometry instead of clearing
-    // them each time the user releases the stick.
-    if (preserveComponentSelection && selection?.mesh === mesh && mode.value === 'vertex') {
-      const faces = readMesh(geometry);
-      const adjacency = topology(faces);
-      const oldPoints = selection.corners.map(c => c.p);
-      const allCorners = [...new Map(faces.flat().map(c => [c.p.toArray().join(','), c])).values()];
-      const corners = oldPoints.map(p => allCorners.reduce((best,c) =>
-        !best || c.p.distanceToSquared(p) < best.p.distanceToSquared(p) ? c : best, null));
-      selection = {...selection, geometry, faces, adjacency, corners, edges: []};
-      drawSelection();
-      syncGizmo();
+    if (preserveComponentSelection && selection?.mesh === mesh) {
+      if (!rebindSelection(mesh, geometry, selection, preserveComponentSelection.points || [])) resetSelection();
     } else resetSelection();
     if(hadModifiers)modifierStatus.textContent='Modifier stack applied before the destructive mesh edit.';
   }
@@ -723,14 +756,27 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
 
   // A tap picks components. A drag on a gizmo is handled by TransformControls.
   canvas.addEventListener('pointerdown', event => {
-    if (event.pointerType === 'touch' && editing() && !busy && !['off','object'].includes(mode.value)) {
-      componentTouches.add(event.pointerId);
-      // Two-finger gestures belong to OrbitControls, not component editing.
+    if (event.pointerType === 'touch' && !document.getElementById('refEditOn')?.checked && !busy) {
+      touchPointers.add(event.pointerId);
+      touchPositions.set(event.pointerId, {x:event.clientX,y:event.clientY});
+      // Every touch is tracked so the second pointer can reach OrbitControls
+      // in every workspace, including Orbit, Object and component modes.
       controls.enabled = !interaction;
+      if (touchPositions.size === 2) {
+        pendingTap = undefined;
+        if (controls.enabled) {
+          const points=[...touchPositions.values()];
+          cameraGesture={center:{x:(points[0].x+points[1].x)/2,y:(points[0].y+points[1].y)/2},
+            distance:Math.hypot(points[1].x-points[0].x,points[1].y-points[0].y)};
+          controls.enabled=false;
+        }
+        event.stopImmediatePropagation();
+        return;
+      }
     }
     if (!event.isPrimary) {
       pendingTap = undefined;
-      if (interaction || componentTouches.size < 2) event.stopImmediatePropagation();
+      if (interaction || touchPointers.size < 2) event.stopImmediatePropagation();
       return;
     }
     if (!editing() || busy || ['off','knife'].includes(mode.value) || event.button !== 0) return;
@@ -750,20 +796,51 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
     if (additive) event.stopImmediatePropagation();
   }, true);
   canvas.addEventListener('pointermove', event => {
+    if (cameraGesture && touchPositions.has(event.pointerId)) {
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      touchPositions.set(event.pointerId,{x:event.clientX,y:event.clientY});
+      const points=[...touchPositions.values()];
+      if(points.length===2){
+        const center={x:(points[0].x+points[1].x)/2,y:(points[0].y+points[1].y)/2};
+        const distance=Math.max(1,Math.hypot(points[1].x-points[0].x,points[1].y-points[0].y));
+        const rect=canvas.getBoundingClientRect();
+        const offset=camera.position.clone().sub(controls.target);
+        const spherical=new THREE.Spherical().setFromVector3(offset);
+        spherical.theta-=2*Math.PI*(center.x-cameraGesture.center.x)/Math.max(1,rect.height);
+        spherical.phi=THREE.MathUtils.clamp(spherical.phi-
+          2*Math.PI*(center.y-cameraGesture.center.y)/Math.max(1,rect.height),
+          controls.minPolarAngle+1e-4,controls.maxPolarAngle-1e-4);
+        spherical.radius=THREE.MathUtils.clamp(spherical.radius*cameraGesture.distance/distance,
+          controls.minDistance,controls.maxDistance);
+        camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(spherical));
+        camera.lookAt(controls.target);
+        camera.updateMatrixWorld();
+        controls.update();
+        cameraGesture={center,distance};
+      }
+      return;
+    }
     if (interaction && !event.isPrimary) event.stopImmediatePropagation();
   }, true);
   canvas.addEventListener('pointerup', event => {
     if (!event.isPrimary) {
       pendingTap = undefined;
-      componentTouches.delete(event.pointerId);
+      touchPointers.delete(event.pointerId);
+      touchPositions.delete(event.pointerId);
+      if(touchPositions.size<2&&cameraGesture)cameraGesture=undefined;
       controls.enabled = !interaction;
       if (interaction) event.stopImmediatePropagation();
       return;
     }
     const start = pendingTap;
     pendingTap = undefined;
-    if (event.pointerType === 'touch') componentTouches.delete(event.pointerId);
-    if (componentTouches.size) {
+    if (event.pointerType === 'touch') {
+      touchPointers.delete(event.pointerId);
+      touchPositions.delete(event.pointerId);
+      if(touchPositions.size<2&&cameraGesture){cameraGesture=undefined;controls.enabled=!interaction;}
+    }
+    if (touchPointers.size) {
       controls.enabled = !interaction;
       return;
     }
@@ -824,7 +901,7 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
 
   function finishTransform(cancelled) {
     if (!interaction) return;
-    const {mesh, selected, positions, object, position, quaternion, scale} = interaction;
+    const {mesh, selected, positions, indices, object, position, quaternion, scale} = interaction;
     interaction = undefined;
     const next = mesh.geometry.attributes.position.array.slice();
     const end = [object.position.clone(), object.quaternion.clone(), object.scale.clone()];
@@ -848,19 +925,25 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
     }
     controls.enabled = true;
     if (selected) {
-      // Keep the selected component highlighted after a finger drag.
-      // Re-pick on next tap; never clear merely because the gizmo was released.
+      const updatedPoints = [...new Set(indices)].map(index =>
+        new THREE.Vector3().fromBufferAttribute(mesh.geometry.attributes.position, index));
+      if (!rebindSelection(mesh, mesh.geometry, selected, updatedPoints)) resetSelection();
+    } else {
       drawSelection();
       syncGizmo();
     }
   }
   gizmo.addEventListener('mouseUp', () => finishTransform(false));
   canvas.addEventListener('pointercancel', event => {
-    if (event.pointerType === 'touch') componentTouches.delete(event.pointerId);
-    controls.enabled = componentTouches.size === 0 && !interaction;
+    if (event.pointerType === 'touch') {
+      touchPointers.delete(event.pointerId);
+      touchPositions.delete(event.pointerId);
+      if(touchPositions.size<2&&cameraGesture)cameraGesture=undefined;
+    }
+    controls.enabled = touchPointers.size === 0 && !interaction;
     if (!event.isPrimary) {
       pendingTap = undefined;
-      if (interaction || componentTouches.size) event.stopImmediatePropagation();
+      if (interaction || touchPointers.size) event.stopImmediatePropagation();
       return;
     }
     pendingTap = undefined;
@@ -1236,7 +1319,18 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
       transformed.polygon = face.polygon;
       return transformed;
     });
-    replaceGeometry(mesh, writeMesh(changed), undefined, true);
+    const movedPoints = corners.map(corner => {
+      const point = corner.p.clone();
+      if (kind === 'translate') point.add(delta);
+      else {
+        point.sub(center);
+        if (kind === 'rotate') point.applyAxisAngle(direction, value);
+        else point[axis] *= Math.exp(value);
+        point.add(center);
+      }
+      return point;
+    });
+    replaceGeometry(mesh, writeMesh(changed), undefined, {points:movedPoints});
   }
 
   for (const axis of 'xyz') {
@@ -1403,96 +1497,5 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
       if (!bridge[kind]()) throw Error('No more geometry history.');
     });
   }
-
-  return {startTransform(kind,axis){
-    const mesh=active(), component=current(), originalMode=mode.value;
-    if (!editing() || busy || interaction || !mesh?.visible ||
-        (!component && originalMode!=='object')) {
-      throw Error('Select an object or mesh component in Modeling first.');
-    }
-    if (component && kind!=='move' && component.corners.length<2) {
-      throw Error('Rotation and scale need at least two vertices.');
-    }
-    const objects=!component && selectedObjects.has(mesh)?[...selectedObjects]:[mesh];
-    const geometry=mesh.geometry, attr=geometry.attributes.position;
-    const point=new THREE.Vector3(), vector=new THREE.Vector3();
-    const center=new THREE.Vector3(), indices=[];
-    if (component) {
-      const keys=new Set(component.corners.map(v=>v.p.toArray().join(',')));
-      for (const {p} of component.corners) center.add(p);
-      center.divideScalar(component.corners.length);
-      for(let i=0;i<attr.count;i++){
-        point.fromBufferAttribute(attr,i);
-        if(keys.has(point.toArray().join(','))) indices.push(i);
-      }
-    }
-    const basis={
-      x:new THREE.Vector3(1,0,0),y:new THREE.Vector3(0,1,0),z:new THREE.Vector3(0,0,1)
-    };
-    let changed=false, elapsed=0;
-    return {
-      apply(horizontal,vertical,dt){
-        if (!editing() || busy || active()!==mesh || mesh.geometry!==geometry || mode.value!==originalMode ||
-            objects.some(object=>!group.children.includes(object))) return false;
-        const scalar=axis==='y'?-vertical:horizontal;
-        if(axis==='free') vector.set(horizontal,-vertical,0);
-        else vector.copy(basis[axis]).multiplyScalar(scalar);
-        if (kind==='move' ? vector.lengthSq()<1e-10 : Math.abs(scalar)<1e-6) return true;
-        if (!changed) {saveHistory();changed=true;}
-        const amount=scalar*dt;
-        const rotationAxis=basis[axis==='free'?'y':axis];
-        if (!component) {
-          for (const object of objects) {
-            if(kind==='move')object.position.addScaledVector(vector,dt*.8);
-            else if(kind==='rotate')object.rotateOnAxis(rotationAxis,amount*1.8);
-            else if(axis==='free')object.scale.multiplyScalar(Math.exp(amount)).clampScalar(.01,100);
-            else object.scale[axis]=THREE.MathUtils.clamp(object.scale[axis]*Math.exp(amount),.01,100);
-          }
-          return true;
-        }
-        for(const i of indices){
-          point.fromBufferAttribute(attr,i);
-          if(kind==='move')point.addScaledVector(vector,dt*.35);
-          else {
-            point.sub(center);
-            if(kind==='rotate') point.applyAxisAngle(rotationAxis,amount*1.8);
-            else if(axis==='free') point.multiplyScalar(Math.exp(amount));
-            else point[axis]*=Math.exp(amount);
-            point.add(center);
-          }
-          attr.setXYZ(i,point.x,point.y,point.z);
-        }
-        attr.needsUpdate=true;
-        elapsed+=dt;
-        if(elapsed>=.06){geometry.computeVertexNormals();elapsed=0;}
-        return true;
-      },
-      end(){
-        if (!changed || !group.children.includes(mesh) || mesh.geometry!==geometry) return;
-        if(component){
-          geometry.computeVertexNormals();geometry.computeBoundingBox();geometry.computeBoundingSphere();
-          // Preserve vertex AND edge selections after in-place joystick edits.
-          // Rebuild selection positions from the transformed buffer indices.
-          if (['vertex','edge'].includes(mode.value) && selection?.mesh === mesh) {
-            const updatedFaces=readMesh(geometry);
-            const updatedAdjacency=topology(updatedFaces);
-            const updatedCorners=[...new Map(indices.map(i=>{
-              const p=new THREE.Vector3().fromBufferAttribute(geometry.attributes.position,i);
-              return [p.toArray().join(','),{...component.corners[0],p}];
-            })).values()];
-            if (updatedCorners.length) {
-              const updatedEdges=mode.value==='edge' && updatedCorners.length>=2
-                ? [{a:updatedCorners[0],b:updatedCorners[1],key:'joystick-selected-edge'}] : [];
-              selection={...component,geometry,faces:updatedFaces,adjacency:updatedAdjacency,
-                corners:updatedCorners,edges:updatedEdges};
-              drawSelection();syncGizmo();
-            } else resetSelection();
-          } else resetSelection();
-        } else drawSelection();
-        document.dispatchEvent(new Event('ks-modeling-geometry'));
-        report('Joystick transform applied.');
-      }
-    };
-  }};
 
 }

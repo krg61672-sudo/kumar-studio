@@ -35,7 +35,7 @@ const assets=process.env.KUMAR_QA_ASSETS||'/tmp';
   await page.route('**/contents/makehuman/data/targets/bodyshapes',route=>route.fulfill({body:'[]',
    contentType:'application/json',headers:{'access-control-allow-origin':'*'}}));
   await page.goto('http://ks.local/studio-v5.0.html');
-  await page.locator('#ksVirtualLauncher').waitFor();
+  await page.locator('#ksModelingTools').waitFor();
   await page.getByRole('button',{name:'Rigging',exact:true}).click();
   await page.locator('#load').evaluate(button=>button.click());
   await page.waitForFunction(()=>document.getElementById('status').textContent==='Human model ready');
