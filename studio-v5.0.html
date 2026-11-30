@@ -190,6 +190,16 @@ window.addEventListener('unhandledrejection',event=>window.dispatchEvent(new Err
 </details></aside>
 <div id="view">
 <div id="info">KUMAR STUDIO<br>Character Sculpting</div>
+<div id="ksQuickHistory" aria-label="Modeling history controls">
+<button type="button" id="ksQuickUndo" title="Undo last modeling change">↶ Undo</button>
+<button type="button" id="ksQuickRedo" title="Redo last undone modeling change">↷ Redo</button>
+</div>
+<style>
+#ksQuickHistory{position:absolute;top:12px;left:12px;z-index:12;display:flex;gap:6px;pointer-events:auto}
+#ksQuickHistory button{width:auto!important;margin:0!important;padding:7px 11px!important;font-size:13px!important;background:#253249!important;border:1px solid #8794aa!important;border-radius:7px!important;color:#fff!important;touch-action:manipulation}
+#ksQuickHistory button:active{background:#465a80!important}
+body:not([data-ks-mode="Modeling"]) #ksQuickHistory{display:none}
+</style>
 </div>
 </main>
 
@@ -3169,6 +3179,14 @@ edit.modifyTriangle=(kind,amount)=>{
 };
 edit.subdivideTriangles=()=>{const m=edit.active();if(!m)return false;const g=m.geometry,n=(g.index?g.index.count:g.attributes.position.count)/3;if(n>25000)return false;const out=[],uv=[],u=g.attributes.uv;for(let f=0;f<n;f++){const a=ids(g,f),p=a.map(i=>point(g,i)),q=u?a.map(i=>new THREE.Vector2().fromBufferAttribute(u,i)):null;const mid=(x,y)=>x.clone().lerp(y,.5);p.push(mid(p[0],p[1]),mid(p[1],p[2]),mid(p[2],p[0]));if(q)q.push(mid(q[0],q[1]),mid(q[1],q[2]),mid(q[2],q[0]));for(const i of [0,3,5,3,1,4,5,4,2,3,4,5]){out.push(...p[i].toArray());if(q)uv.push(...q[i].toArray());}}const next=new THREE.BufferGeometry();next.setAttribute('position',new THREE.Float32BufferAttribute(out,3));if(u)next.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));next.computeVertexNormals();next.computeBoundingSphere();next.computeBoundingBox();saveModelingHistory();m.geometry=next;g.dispose();selection=null;return true;};
 window.addEventListener('load', () => {
+ const undoButton=document.getElementById('ksQuickUndo');
+ const redoButton=document.getElementById('ksQuickRedo');
+ undoButton?.addEventListener('click',()=>{
+   if(!bridge.undo())document.getElementById('status').textContent='Nothing to undo.';
+ });
+ redoButton?.addEventListener('click',()=>{
+   if(!bridge.redo())document.getElementById('status').textContent='Nothing to redo.';
+ });
  const modeling=mountModelingTools({
   scene, camera, renderer, controls, bridge, group:referenceShapeGroup, saveHistory:saveModelingHistory
  });
