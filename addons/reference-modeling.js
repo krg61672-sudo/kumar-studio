@@ -368,7 +368,7 @@ canvas.addEventListener('pointermove',e=>{
 canvas.addEventListener('pointerup',e=>{
  if(!gesture||gesture.pointer!==e.pointerId)return;
  e.preventDefault();e.stopImmediatePropagation();applyStroke(e);
- const mesh=gesture.mesh;endGesture();deformCache.delete(mesh);editStatus('Stroke applied. Undo is available.');
+ const mesh=gesture.mesh;endGesture();deformCache.delete(mesh);editStatus('Stroke applied. Undo is available.');document.dispatchEvent(new Event('ks-modeling-geometry'));
 },true);
 canvas.addEventListener('pointercancel',endGesture,true);
 canvas.addEventListener('lostpointercapture',endGesture,true);
