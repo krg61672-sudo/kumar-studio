@@ -363,6 +363,87 @@ const extended=process.env.KUMAR_QA_EXTENDED==='1';
     await op('Boolean union');
     assert.equal(await page.evaluate(()=>KumarShapeBridge.list().length),1);
     console.log('Bevel, Loop Cut, Knife, quad retopology and Boolean Union regression passed');
+
+    await add('box');await look('object');
+    const modifierPanel=id('ksModifierStackPanel');
+    await modifierPanel.evaluate(el=>el.open=true);
+    const baseTriangles=(await model()).tris;
+    await id('ksModifierAdd').click();
+    const mirroredModel=await model();
+    assert.equal(mirroredModel.tris,baseTriangles*2,
+      'Mirror X evaluates without replacing its source mesh: '+await id('ksModifierStatus').textContent()+' '+JSON.stringify(await page.evaluate(()=>KumarModifierStack.list())));
+    let modifierData=await page.evaluate(()=>KumarShapeBridge.edit.active().userData);
+    assert.equal(modifierData.ksModifierBase.positions.length,72);
+    assert.equal(modifierData.ksModifierStack[0].type,'mirrorX');
+    await modifierPanel.getByRole('button',{name:'Toggle modifier 1',exact:true}).click();
+    assert.equal((await model()).tris,baseTriangles,'disabling a modifier restores the unevaluated source');
+    await modifierPanel.getByRole('button',{name:'Toggle modifier 1',exact:true}).click();
+    await id('ksModifierType').selectOption('subdivide');
+    await id('ksModifierAdd').click();
+    assert.equal((await model()).tris,baseTriangles*8,'stacked linear subdivision generates four child triangles per face');
+    const modifierRoundTrip=await page.evaluate(async()=>{
+      const {GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js');
+      const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
+      const binary=await new GLTFExporter().parseAsync(KumarShapeBridge.edit.active(),{binary:true});
+      const restored=await new GLTFLoader().parseAsync(binary,'');let mesh;
+      restored.scene.traverse(node=>{if(node.isMesh)mesh=node;});
+      return {stack:mesh?.userData?.ksModifierStack,base:mesh?.userData?.ksModifierBase};
+    });
+    assert.deepEqual(modifierRoundTrip.stack.map(item=>item.type),['mirrorX','subdivide']);
+    assert.equal(modifierRoundTrip.base.positions.length,72,'GLB round trip preserves the editable modifier source');
+    await look('vertex');
+    assert.equal(await id('ksComponentMode').inputValue(),'object','live modifiers prevent unsafe component edits');
+    await modifierPanel.getByRole('button',{name:'Move modifier up',exact:true}).last().click();
+    modifierData=await page.evaluate(()=>KumarShapeBridge.edit.active().userData);
+    assert.deepEqual(modifierData.ksModifierStack.map(item=>item.type),['subdivide','mirrorX']);
+    await modifierPanel.getByRole('button',{name:'Toggle modifier 1',exact:true}).click();
+    assert.equal((await model()).tris,baseTriangles*2);
+    await modifierPanel.getByRole('button',{name:'Toggle modifier 1',exact:true}).click();
+    await modifierPanel.getByRole('button',{name:'Remove modifier 1',exact:true}).click();
+    assert.equal((await model()).tris,baseTriangles*2);
+    assert.equal((await page.evaluate(()=>KumarModifierStack.list())).length,1);
+    assert.equal(await page.evaluate(()=>KumarShapeBridge.undo()),true,'modifier removal is undoable');
+    assert.equal((await model()).tris,baseTriangles*8);
+    assert.equal(await page.evaluate(()=>KumarShapeBridge.redo()),true,'modifier removal is redoable');
+    assert.equal((await model()).tris,baseTriangles*2);
+    const appImport=await page.evaluate(async()=>{
+      const {GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js');
+      const binary=await new GLTFExporter().parseAsync(KumarShapeBridge.edit.active(),{binary:true});
+      await KumarAIModelBridge.importGLB(binary);
+      const mesh=KumarShapeBridge.edit.active();
+      return {stack:mesh.userData.ksModifierStack,base:mesh.userData.ksModifierBase,
+        triangles:(mesh.geometry.index?.count??mesh.geometry.attributes.position.count)/3};
+    });
+    assert.equal(appImport.triangles,baseTriangles*2);
+    assert.equal(appImport.stack.length,1,'Studio GLB import preserves modifier metadata');
+    assert.equal(appImport.base.positions.length,72,'Studio GLB import transforms the retained source with its mesh');
+    await modifierPanel.getByRole('button',{name:'Toggle modifier 1',exact:true}).click();
+    assert.equal((await model()).tris,baseTriangles,'imported modifier can be disabled back to its base');
+    await modifierPanel.getByRole('button',{name:'Toggle modifier 1',exact:true}).click();
+    assert.equal((await model()).tris,baseTriangles*2);
+    await id('ksModifierApply').click();
+    assert.equal((await model()).tris,baseTriangles*2,'Apply keeps the evaluated output');
+    assert.deepEqual(await page.evaluate(()=>KumarModifierStack.list()),[]);
+    assert.equal(await page.evaluate(()=>{
+      const data=KumarShapeBridge.edit.active().userData;
+      return !('ksModifierBase' in data)&&!('ksModifierStack' in data);
+    }),true,'Apply bakes output and clears modifier metadata');
+    assert.equal(await page.evaluate(()=>KumarShapeBridge.undo()),true,'applying the stack is undoable');
+    assert.equal((await page.evaluate(()=>KumarModifierStack.list())).length,1);
+    console.log('Non-destructive Mirror/Subdivision stack add, toggle, reorder, remove, apply and Undo/Redo passed');
+
+    await add('box');await look('object');
+    await id('ksModifierType').selectOption('subdivide');
+    for(let level=0;level<6;level++)await id('ksModifierAdd').click();
+    const boundaryMesh=await model();
+    assert.equal(boundaryMesh.tris,49152,'six subdivision levels stay below the output cap');
+    const boundaryStack=await page.evaluate(()=>KumarModifierStack.list());
+    await id('ksModifierAdd').click();
+    assert.match(await id('ksModifierStatus').textContent(),/exceed 50,000 triangles/);
+    assert.deepEqual((await model()).vertices,boundaryMesh.vertices,'rejected subdivision leaves evaluated geometry unchanged');
+    assert.deepEqual(await page.evaluate(()=>KumarModifierStack.list()),boundaryStack,'rejected subdivision leaves stack state unchanged');
+    console.log('Modifier subdivision cap rejects oversized output without changing mesh or stack');
+
     await page.getByRole('button',{name:'Rigging',exact:true}).click();
     await id('load').evaluate(el=>el.click());
     await page.waitForFunction(()=>document.getElementById('status').textContent==='Human model ready');

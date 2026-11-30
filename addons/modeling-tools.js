@@ -63,6 +63,17 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
       </label>
       <div data-actions="solids"></div>
     </details>
+    <details id="ksModifierStackPanel"><summary>Non-destructive modifier stack</summary>
+      <p>The stack retains source data and is saved as mesh metadata. Apply it before sculpting or component-level edits.</p>
+      <label>Add modifier <select id="ksModifierType">
+        <option value="mirrorX">Mirror X</option>
+        <option value="subdivide">Linear subdivision</option>
+      </select></label>
+      <button id="ksModifierAdd" type="button">Add modifier</button>
+      <div id="ksModifierRows" aria-live="polite"></div>
+      <button id="ksModifierApply" type="button">Apply modifier stack</button>
+      <p id="ksModifierStatus" role="status">Select a mesh to manage its modifiers.</p>
+    </details>
     <p id="ksComponentStatus" role="status">Add or select an editable mesh.</p>`;
   panel.append(section);
 
@@ -102,6 +113,182 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
   const current = () => selection?.mesh === active() &&
     selection.geometry === active()?.geometry ? selection : undefined;
   const report = message => { status.textContent = message; };
+
+  // The base mesh and stack parameters live in serializable userData. The
+  // rendered geometry is rebuilt from that base after each stack edit.
+  const modifierRows = field('ksModifierRows');
+  const modifierStatus = field('ksModifierStatus');
+  const modifierType = field('ksModifierType');
+  const modifierIds = {value:0};
+  modifierRows.style.cssText='display:grid;gap:6px;margin:8px 0';
+  const modifierStyle=document.createElement('style');
+  modifierStyle.textContent='#ksModelingTools .ks-modifier-row{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:7px;border:1px solid #526984;border-radius:7px}#ksModelingTools .ks-modifier-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}#ksModelingTools .ks-modifier-actions button{min-width:0;margin:0;padding:5px 3px;font-size:12px}';
+  document.head.append(modifierStyle);
+  const copyModifierData = value => JSON.parse(JSON.stringify(value));
+  const getModifiers = mesh => Array.isArray(mesh?.userData?.ksModifierStack) ?
+    mesh.userData.ksModifierStack : [];
+  const geometrySnapshot = (geometry,material) => {
+    if (!geometry?.attributes?.position || (geometry.groups.length && Array.isArray(material)) ||
+        geometry.attributes.position.itemSize!==3 ||
+        (geometry.attributes.uv&&geometry.attributes.uv.itemSize!==2) ||
+        Object.keys(geometry.attributes).some(name => !['position','normal','uv'].includes(name))) {
+      throw Error('Modifiers currently support editable position/UV triangle meshes with a single material.');
+    }
+    const position=geometry.attributes.position, uv=geometry.attributes.uv;
+    if (position.count > 50000) throw Error('Modifier source is limited to 50,000 vertices.');
+    const positions=Array.from(position.array);
+    if(!positions.every(Number.isFinite))throw Error('Modifier source contains non-finite vertex coordinates.');
+    return {positions,itemSize:position.itemSize,
+      uv:uv?Array.from(uv.array):null,uvItemSize:uv?.itemSize||2,
+      index:geometry.index?Array.from(geometry.index.array):null};
+  };
+  const geometryFromSnapshot = data => {
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.Float32BufferAttribute(data.positions, data.itemSize||3));
+    if(data.uv)geometry.setAttribute('uv',new THREE.Float32BufferAttribute(data.uv,data.uvItemSize||2));
+    if(data.index)geometry.setIndex(data.index);
+    geometry.computeVertexNormals();geometry.computeBoundingBox();geometry.computeBoundingSphere();
+    return geometry;
+  };
+  const triangleIndices = geometry => {
+    const count=geometry.index?geometry.index.count:geometry.attributes.position.count;
+    if(count%3)throw Error('Modifier input has incomplete triangles.');
+    return Array.from({length:count},(_,i)=>geometry.index?geometry.index.getX(i):i);
+  };
+  const readCorner = (geometry,index) => ({
+    p:new THREE.Vector3().fromBufferAttribute(geometry.attributes.position,index),
+    uv:geometry.attributes.uv?new THREE.Vector2().fromBufferAttribute(geometry.attributes.uv,index):null
+  });
+  const writeTriangles = (triangles, uvEnabled) => {
+    const positions=[],uv=[];
+    for(const tri of triangles)for(const corner of tri){
+      positions.push(corner.p.x,corner.p.y,corner.p.z);
+      if(uvEnabled)uv.push(corner.uv.x,corner.uv.y);
+    }
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+    if(uvEnabled)geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    geometry.computeVertexNormals();geometry.computeBoundingBox();geometry.computeBoundingSphere();
+    return geometry;
+  };
+  const mirrorGeometry = source => {
+    const indices=triangleIndices(source),triangles=[],uvEnabled=!!source.attributes.uv;
+    if(indices.length/3*2>50000)throw Error('Mirror would exceed 50,000 triangles.');
+    for(let i=0;i<indices.length;i+=3){
+      const tri=[indices[i],indices[i+1],indices[i+2]].map(index=>readCorner(source,index));
+      triangles.push(tri,tri.map(corner=>({
+        p:new THREE.Vector3(-corner.p.x,corner.p.y,corner.p.z),uv:corner.uv?.clone()||null
+      })).reverse());
+    }
+    return writeTriangles(triangles,uvEnabled);
+  };
+  const subdivideGeometry = source => {
+    const indices=triangleIndices(source),triangles=[],uvEnabled=!!source.attributes.uv;
+    if(indices.length/3*4>50000)throw Error('Subdivision would exceed 50,000 triangles.');
+    const midpoint=(a,b)=>({p:a.p.clone().lerp(b.p,.5),uv:a.uv?.clone().lerp(b.uv,.5)||null});
+    for(let i=0;i<indices.length;i+=3){
+      const [a,b,c]=[indices[i],indices[i+1],indices[i+2]].map(index=>readCorner(source,index));
+      const ab=midpoint(a,b),bc=midpoint(b,c),ca=midpoint(c,a);
+      triangles.push([a,ab,ca],[ab,b,bc],[ca,bc,c],[ab,bc,ca]);
+    }
+    return writeTriangles(triangles,uvEnabled);
+  };
+  function buildModifierGeometry(source,modifiers) {
+    if(!source)throw Error('Modifier source mesh is missing.');
+    let result=geometryFromSnapshot(source);
+    try {
+      for(const modifier of modifiers){
+        if(!modifier.enabled)continue;
+        let next;
+        if(modifier.type==='mirrorX')next=mirrorGeometry(result);
+        else if(modifier.type==='subdivide')next=subdivideGeometry(result);
+        else throw Error('Unsupported modifier: '+modifier.type);
+        result.dispose();result=next;
+      }
+      return result;
+    } catch(error) { result.dispose();throw error; }
+  }
+  function replaceEvaluatedGeometry(mesh,geometry) {
+    const old=mesh.geometry;mesh.geometry=geometry;old.dispose();
+  }
+  function refreshModifierRows() {
+    const mesh=active(),modifiers=getModifiers(mesh);
+    if(modifiers.length&&!['off','object'].includes(mode.value)){
+      mode.value='object';resetSelection();
+    }
+    modifierRows.replaceChildren();
+    modifiers.forEach((modifier,index)=>{
+      const row=document.createElement('div');row.className='ks-modifier-row';
+      const title=document.createElement('strong');
+      title.textContent=(index+1)+'. '+(modifier.type==='mirrorX'?'Mirror X':'Linear subdivision');
+      const actions=document.createElement('div');actions.className='ks-modifier-actions';
+      const toggle=document.createElement('button');toggle.type='button';toggle.textContent=modifier.enabled?'On':'Off';
+      toggle.setAttribute('aria-pressed',String(modifier.enabled));toggle.setAttribute('aria-label','Toggle modifier '+(index+1));
+      toggle.onclick=()=>modifierAction('toggle',modifier.id);
+      const up=document.createElement('button');up.type='button';up.textContent='↑';up.setAttribute('aria-label','Move modifier up');up.disabled=index===0;
+      up.onclick=()=>modifierAction('up',modifier.id);
+      const down=document.createElement('button');down.type='button';down.textContent='↓';down.setAttribute('aria-label','Move modifier down');down.disabled=index===modifiers.length-1;
+      down.onclick=()=>modifierAction('down',modifier.id);
+      const remove=document.createElement('button');remove.type='button';remove.textContent='Remove';remove.setAttribute('aria-label','Remove modifier '+(index+1));
+      remove.onclick=()=>modifierAction('remove',modifier.id);
+      actions.append(toggle,up,down,remove);row.append(title,actions);modifierRows.append(row);
+    });
+    field('ksModifierApply').disabled=!mesh||!modifiers.length;
+  }
+  function modifierAction(action,id) {
+    const mesh=active();if(!mesh)return false;
+    const modifiers=getModifiers(mesh),index=modifiers.findIndex(item=>item.id===id);
+    if(index<0)return false;
+    const next=copyModifierData(modifiers);
+    if(action==='toggle')next[index].enabled=!next[index].enabled;
+    else if(action==='up'&&index>0)[next[index-1],next[index]]=[next[index],next[index-1]];
+    else if(action==='down'&&index<next.length-1)[next[index+1],next[index]]=[next[index],next[index+1]];
+    else if(action==='remove')next.splice(index,1);
+    else return false;
+    let preview;
+    try { preview=next.length?buildModifierGeometry(mesh.userData.ksModifierBase,next):
+      geometryFromSnapshot(mesh.userData.ksModifierBase); }
+    catch(error) { modifierStatus.textContent=error.message;return false; }
+    saveHistory();replaceEvaluatedGeometry(mesh,preview);
+    if(!next.length){
+      delete mesh.userData.ksModifierBase;delete mesh.userData.ksModifierStack;
+      modifierStatus.textContent='Last modifier removed; source mesh restored.';
+    } else {
+      mesh.userData.ksModifierStack=next;modifierStatus.textContent='Modifier stack updated.';
+    }
+    refreshModifierRows();document.dispatchEvent(new Event('ks-modeling-geometry'));return true;
+  }
+  function addModifier(type=modifierType.value) {
+    const mesh=active();if(!mesh)return false;
+    if(!['mirrorX','subdivide'].includes(type))return false;
+    try {
+      const base=mesh.userData.ksModifierBase||geometrySnapshot(mesh.geometry,mesh.material);
+      const modifiers=[...getModifiers(mesh),{id:'m'+(++modifierIds.value),type,enabled:true}];
+      const preview=buildModifierGeometry(base,modifiers);
+      saveHistory();
+      if(!mesh.userData.ksModifierBase)mesh.userData.ksModifierBase=base;
+      mesh.userData.ksModifierStack=modifiers;replaceEvaluatedGeometry(mesh,preview);
+      modifierStatus.textContent=(type==='mirrorX'?'Mirror X':'Linear subdivision')+' added; source mesh retained.';
+      refreshModifierRows();document.dispatchEvent(new Event('ks-modeling-geometry'));return true;
+    } catch(error) { modifierStatus.textContent=error.message;return false; }
+  }
+  function applyModifierStack() {
+    const mesh=active(),modifiers=getModifiers(mesh);if(!mesh||!modifiers.length)return false;
+    saveHistory();delete mesh.userData.ksModifierBase;delete mesh.userData.ksModifierStack;
+    modifierStatus.textContent='Modifier stack applied to the mesh.';
+    refreshModifierRows();document.dispatchEvent(new Event('ks-modeling-geometry'));return true;
+  }
+  field('ksModifierAdd').addEventListener('click',()=>addModifier());
+  field('ksModifierApply').addEventListener('click',applyModifierStack);
+  mode.addEventListener('change',()=>{
+    if(getModifiers(active()).length&&!['off','object'].includes(mode.value)){
+      mode.value='object';report('Apply the modifier stack before component-level editing.');
+    }
+  });
+  document.addEventListener('ks-modeling-selection',refreshModifierRows);
+  window.KumarModifierStack={list:(mesh=active())=>copyModifierData(getModifiers(mesh)),add:addModifier,
+    toggle:(id)=>modifierAction('toggle',id),move:(id,direction)=>modifierAction(direction,id),
+    remove:(id)=>modifierAction('remove',id),apply:applyModifierStack};
 
   function refreshObjects() {
     const previous = operand.value;
@@ -287,6 +474,8 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
       throw Error('The selected mesh changed while the tool was running.');
     }
     saveHistory();
+    const hadModifiers=getModifiers(mesh).length>0;
+    if(hadModifiers){delete mesh.userData.ksModifierBase;delete mesh.userData.ksModifierStack;}
     mesh.geometry.dispose();
     mesh.geometry = geometry;
     if (remove) {
@@ -296,6 +485,7 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
     }
     document.dispatchEvent(new Event('ks-modeling-geometry'));
     resetSelection();
+    if(hadModifiers)modifierStatus.textContent='Modifier stack applied before the destructive mesh edit.';
   }
 
   function tap(x, y, additive) {

@@ -529,9 +529,12 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
       },end(){input.dispatchEvent(new Event('change',{bubbles:true}));}};
     }
     if (mode==='sculpt') {
-      if (!byId('refEditOn')?.checked || !bridge.edit.active() || !['Modeling','Sculpt'].includes(workspace)) {
+      const activeMesh=bridge.edit.active();
+      if (!byId('refEditOn')?.checked || !activeMesh || !['Modeling','Sculpt'].includes(workspace)) {
         throw Error('Enable finger sculpt and select a modeling mesh first.');
       }
+      if(activeMesh.userData?.ksModifierStack?.length)
+        throw Error('Apply the modifier stack before sculpting this mesh.');
       const bounds=canvas.getBoundingClientRect();
       const point=lastViewPoint??{x:bounds.left+bounds.width/2,y:bounds.top+bounds.height/2};
       const hit=bridge.edit.brushAt(point.x,point.y);

@@ -42,7 +42,7 @@ Observed checks that passed:
 | Phase | Status | Verified scope and remaining work |
 |---|---|---|
 | 1 — UI & touch | **PARTIAL** | Automated Chromium touch emulation passed across four layouts. Physical iPad Safari and Android-device testing, browser-native text selection/copy menu, all long-press/dropdown paths, and full Beginner/Professional audit remain unverified. |
-| 2 — Modeling & modifiers | **PARTIAL** | Several actual geometry operations and remesh integrity passed. A persistent non-destructive modifier stack, reorder/toggle/apply, and the remaining modeling/topology operations were not verified. |
+| 2 — Modeling & modifiers | **PARTIAL** | Bevel, Loop Cut, Knife, quad retopology, Boolean Union, voxel remesh and a new Mirror X/Linear Subdivision stack passed on actual geometry. Remaining professional modifiers, mirror seam welding, full modifier parameters, and the rest of the modeling/topology audit remain open. |
 | 3 — Sculpting | **PARTIAL** | Visible mesh deformation passed for finger and joystick sculpt input. Full brush suite, pressure, dynamic topology, edge flipping, symmetry and high-density limits were not verified. |
 | 4 — Multires & baking | **NOT TESTED** | No multiresolution/detail bake/save-reload test was run. |
 | 5 — Rigging | **PARTIAL** | One official 163-bone humanoid rig, manual joint edit/reset and existing grip/control workflows passed. Arbitrary skeleton creation, skinning/weight normalization, joint limits, IK/FK, deformation quality and rig persistence were not fully tested. |
@@ -55,10 +55,18 @@ Observed checks that passed:
 
 - The live URL loaded in the cloud browser, but that browser reported WebGL unavailable. Its viewport could not run geometry tests. This is separate from the local software-WebGL tests above and does not establish a live-site product defect.
 - No physical iPad Air 4 Safari or Realme 11x Android device was connected. Chromium emulation and synthetic touch events are not physical-device evidence.
-- No app code defect was reproduced in this rerun, so no product-code change was made. No development commit was created by this checkpoint.
+- At the time this initial checkpoint was written, no app-code defect had been reproduced and no product-code change had been made. See the follow-up implementation below.
 
 ## Next executable work
 
 1. Complete the Phase 1 Safari/device matrix and text-selection/copy checks on actual hardware.
-2. Continue Phase 2: implement and functionally test the persistent non-destructive modifier stack, then verify modifier ordering, toggling, application, persistence and undo/redo on real meshes.
+2. Continue Phase 2: add the remaining feasible modifiers, seam welding and project-level persistence coverage.
 3. Keep Phases 3–8 and 10 at their recorded statuses until their actual behaviors have been exercised; do not infer completion from the current CI success.
+
+## Follow-up implementation — 2026-11-30
+
+Added a non-destructive stack for **Mirror X** and **Linear Subdivision** in the modeling tools. The source mesh and enabled/order metadata live in mesh `userData`; the displayed geometry is rebuilt from the source. The stack supports toggle, reorder, remove, apply and modeling Undo/Redo. Component mode returns to Object while a stack is live, joystick/finger sculpt is blocked until Apply, and destructive topology tools bake the current result before continuing.
+
+The focused desktop Chromium software-WebGL regression passed against the actual mesh. It verified output triangle counts, GLB export and the Studio's GLB import path (including transformed source metadata), toggle/reorder/remove/apply, Undo/Redo, and a 50,000-triangle boundary: an over-limit subdivision left both the mesh and stack unchanged. The expanded desktop `virtual-controls.cjs` run also passed modeling, voxel remesh, rig, BVH and project reload checks. Phone, tablet and landscape `virtual-controls.cjs` runs passed after the UI changes. `node --check` passed for the changed JavaScript files and `git diff --check` was clean.
+
+**Remaining modifier limits:** only Mirror X and linear triangle subdivision are available in this stack. Mirror seam welding, Catmull–Clark smoothing, user parameters, multi-material/group meshes and browser-reload recovery of a complete modeling scene are not implemented or verified. Do not mark Phase 2 GREEN.

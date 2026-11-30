@@ -2888,6 +2888,12 @@ window.KumarAIModelBridge={
    g.applyMatrix4(node.matrixWorld);
    const material=new THREE.MeshStandardMaterial({color:0x99b7d9,roughness:.8,side:THREE.DoubleSide});
    const m=new THREE.Mesh(g,material);
+   const stack=node.userData?.ksModifierStack,source=node.userData?.ksModifierBase;
+   if(Array.isArray(stack)&&stack.length&&source&&Array.isArray(source.positions)&&source.positions.length%3===0){
+    m.userData.ksModifierStack=JSON.parse(JSON.stringify(stack));
+    m.userData.ksModifierBase=JSON.parse(JSON.stringify(source));
+    m.userData.ksModifierTransform=node.matrixWorld.toArray();
+   }
    parts.push(m);
   });
   if(!parts.length)throw Error('GLB has no editable mesh');
@@ -2896,11 +2902,21 @@ window.KumarAIModelBridge={
   const height=Math.max(size.x,size.y,size.z);
   if(height<=0)throw Error('GLB mesh has invalid dimensions');
   const center=bounds.getCenter(new THREE.Vector3());
-  for(const m of parts){m.geometry.translate(-center.x,-center.y,-center.z);m.geometry.scale(1.5/height,1.5/height,1.5/height);m.geometry.translate(0,1,0);m.castShadow=true;m.receiveShadow=true;}
+  for(const m of parts){
+   m.geometry.translate(-center.x,-center.y,-center.z);m.geometry.scale(1.5/height,1.5/height,1.5/height);m.geometry.translate(0,1,0);
+   if(m.userData.ksModifierBase&&Array.isArray(m.userData.ksModifierTransform)){
+    const source=m.userData.ksModifierBase,matrix=new THREE.Matrix4().fromArray(m.userData.ksModifierTransform),factor=1.5/height,positions=[];
+    for(let i=0;i<source.positions.length;i+=3){const p=new THREE.Vector3(source.positions[i],source.positions[i+1],source.positions[i+2]).applyMatrix4(matrix).sub(center).multiplyScalar(factor);p.y+=1;positions.push(p.x,p.y,p.z);}
+    if(positions.every(Number.isFinite))source.positions=positions;else{delete m.userData.ksModifierStack;delete m.userData.ksModifierBase;}
+    delete m.userData.ksModifierTransform;
+   }
+   m.castShadow=true;m.receiveShadow=true;
+  }
   // Imported meshes are added as separate selectable sculpt objects.
   saveModelingHistory();
   for(const m of parts)referenceShapeGroup.add(m);
   activeModelingBlock=parts[0];
+  document.dispatchEvent(new Event('ks-modeling-selection'));
   document.dispatchEvent(new Event('ks-modeling-geometry'));
   return parts.length;
  }
@@ -3038,6 +3054,7 @@ window.KumarShapeBridge={
   },
   brushMove(center,delta,radius,strength=1,mirror=false){
    const mesh=activeModelingBlock;if(!mesh)return false;
+   if(mesh.userData?.ksModifierStack?.length)return false;
    const attr=mesh.geometry.attributes.position;if(!attr)return false;
    const c=new THREE.Vector3(...center),d=new THREE.Vector3(...delta);
    const r=Math.max(.005,radius),r2=r*r;
