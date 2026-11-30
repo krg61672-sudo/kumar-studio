@@ -601,32 +601,46 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
     const thumb=document.createElement('span');
     pad.append(thumb);body.append(pad);
     const stick=sticks[key]={pad,thumb,pointer:null,x:0,y:0,fx:0,fy:0,blocked:false};
-    pad.addEventListener('pointerdown',event=>{
-      if (event.button!==0 || stick.pointer!==null) return;
-      event.preventDefault();
-      stick.pointer=event.pointerId;stick.origin=[event.clientX,event.clientY];stick.blocked=false;
-      stick.x=stick.y=stick.fx=stick.fy=0;
-      thumb.style.transform='';
-      pad.setPointerCapture(event.pointerId);
-    });
-    pad.addEventListener('pointermove',event=>{
+    // Safari can lose pointer capture when a floating panel reflows or its
+    // finger crosses a nested overlay. Track the active pointer globally too.
+    const moveStick=event=>{
       if (stick.pointer!==event.pointerId) return;
-      event.preventDefault();
+      if(event.cancelable) event.preventDefault();
       const radius=Math.max(14,Math.min(pad.clientWidth,pad.clientHeight)*.4);
       let dx=(event.clientX-stick.origin[0])/radius,dy=(event.clientY-stick.origin[1])/radius;
       const length=Math.max(1,Math.hypot(dx,dy));dx/=length;dy/=length;
       stick.x=dx;stick.y=dy;
       thumb.style.transform='translate('+dx*radius+'px,'+dy*radius+'px)';
       if (!frame) frame=requestAnimationFrame(tick);
+    };
+    pad.addEventListener('pointerdown',event=>{
+      if (event.button!==0) return;
+      // A cancelled iOS gesture must never leave the pad permanently stuck.
+      if(stick.pointer!==null) stopStick(key);
+      event.preventDefault();
+      stick.pointer=event.pointerId;stick.origin=[event.clientX,event.clientY];stick.blocked=false;
+      stick.x=stick.y=stick.fx=stick.fy=0;
+      thumb.style.transform='';
+      try{pad.setPointerCapture(event.pointerId);}catch{}
+      if(key==='right') status.textContent='Editing joystick active';
     });
-    for (const type of ['pointerup','pointercancel','lostpointercapture']) {
-      pad.addEventListener(type,event=>{if(stick.pointer===event.pointerId) stopStick(key);});
+    pad.addEventListener('pointermove',moveStick);
+    window.addEventListener('pointermove',event=>{
+      if(stick.pointer===event.pointerId && !pad.hasPointerCapture(event.pointerId))moveStick(event);
+    },{passive:false});
+    for (const type of ['pointerup','pointercancel']) {
+      window.addEventListener(type,event=>{if(stick.pointer===event.pointerId) stopStick(key);},true);
     }
+    pad.addEventListener('lostpointercapture',event=>{
+      if(stick.pointer===event.pointerId) stopStick(key);
+    });
   }
 
   function stopStick(key) {
     const stick=sticks[key];
+    const pointer=stick.pointer;
     stick.pointer=null;stick.x=stick.y=stick.fx=stick.fy=0;stick.blocked=false;
+    if(pointer!==null){try{if(stick.pad.hasPointerCapture(pointer))stick.pad.releasePointerCapture(pointer);}catch{}}
     if (settings.autoCenter) stick.thumb.style.transform='';
     if (key==='right' && editGesture) {
       const completed=editGesture;
