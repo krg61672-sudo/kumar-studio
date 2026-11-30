@@ -21,7 +21,10 @@ Run date: 2026-11-30
 
 `tests/natural-movement.cjs` passed with the public MakeHuman rig and BVH fixture. Blender 4.3.2 smoke render and the existing Dhruv prototype export also completed locally.
 
-## Release verification still in progress
+## Release verification
 
-- GitHub Actions and Pages deployment must be checked after the commit is pushed.
-- Physical iPad Air 4 Safari and Android Chrome verification is unavailable in this environment. Cloud Browser displayed the Studio shell but could not initialize WebGL. No physical-device GREEN is claimed.
+- Finger-only browser QA and natural-movement jobs passed on GitHub Actions run [46386445998](https://github.com/krg61672-sudo/kumar-studio/actions/runs/46386445998).
+- Animation and Blender workflow passed on GitHub Actions run [46386446045](https://github.com/krg61672-sudo/kumar-studio/actions/runs/46386446045).
+- GitHub Pages build and deploy succeeded on run [46386445969](https://github.com/krg61672-sudo/kumar-studio/actions/runs/46386445969). The deployed page serves the `finger-touch-20261130` modeling module and the corrected touch hint.
+- The cloud browser could not initialize WebGL, so it verified the deployed shell and bundle URL, not live geometry interactions.
+- Physical iPad Air 4 Safari and Android Chrome verification is unavailable in this environment. No physical-device GREEN is claimed.
