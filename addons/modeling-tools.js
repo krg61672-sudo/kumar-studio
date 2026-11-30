@@ -349,7 +349,7 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
       const highlightMaterial=new THREE.MeshBasicMaterial({
         color:0xffd400,depthTest:false,depthWrite:false,transparent:false
       });
-      const tube=new THREE.Mesh(new THREE.CylinderGeometry(.025,.025,delta.length(),8),
+      const tube=new THREE.Mesh(new THREE.CylinderGeometry(.004,.004,delta.length(),8),
         highlightMaterial);
       tube.position.copy(a).add(b).multiplyScalar(.5).add(cameraOffset);
       tube.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());
