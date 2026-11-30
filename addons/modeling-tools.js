@@ -1424,7 +1424,31 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
         if (!changed || !group.children.includes(mesh) || mesh.geometry!==geometry) return;
         if(component){
           geometry.computeVertexNormals();geometry.computeBoundingBox();geometry.computeBoundingSphere();
-          resetSelection();
+          // Keep vertex selection across separate joystick gestures.
+          // Geometry is modified in place; refresh the selected corner coordinates
+          // so the next gesture can find the newly positioned vertex.
+          if (mode.value === 'vertex' && selection?.mesh === mesh) {
+            const updatedFaces = readMesh(geometry);
+            const updatedAdjacency = topology(updatedFaces);
+            const updatedCorners = component.corners.map(oldCorner => {
+              const index = indices.find(i => {
+                const p = new THREE.Vector3().fromBufferAttribute(geometry.attributes.position, i);
+                return p.distanceToSquared(oldCorner.p) < 1e-12;
+              });
+              return index === undefined ? null : {
+                ...oldCorner, p: new THREE.Vector3().fromBufferAttribute(geometry.attributes.position, index)
+              };
+            }).filter(Boolean);
+            // Original vertex coordinates may have changed, so match using
+            // the recorded vertex indices rather than the old positions.
+            if (!updatedCorners.length && indices.length) {
+              updatedCorners.push({...component.corners[0],
+                p:new THREE.Vector3().fromBufferAttribute(geometry.attributes.position,indices[0])});
+            }
+            selection={...component,geometry,faces:updatedFaces,adjacency:updatedAdjacency,
+              corners:updatedCorners};
+            drawSelection();syncGizmo();
+          } else resetSelection();
         } else drawSelection();
         document.dispatchEvent(new Event('ks-modeling-geometry'));
         report('Joystick transform applied.');
