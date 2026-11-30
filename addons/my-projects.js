@@ -165,9 +165,10 @@
   };
   const backup = async () => {
     try {
-      if (dirty) { clearTimeout(saveTimer); await persist('Saved before backup'); }
+      // Export the scene visible at the instant of the click, even during an IndexedDB write.
+      const snapshot = capture();
       const record = await getProject(currentId); if (!record) throw new Error('Open a project first.');
-      exportFile(`${record.name.replace(/[^\p{L}\p{N}-]+/gu,'-')}.kumar-project.json`, { format:'kumar-studio-project', version:1, project:record });
+      exportFile(`${record.name.replace(/[^\p{L}\p{N}-]+/gu,'-')}.kumar-project.json`, { format:'kumar-studio-project', version:1, project:{ ...record, snapshot } });
       say(`Backup downloaded for “${record.name}”.`);
     } catch (error) { say(`Backup failed: ${error.message}`, true); }
   };
