@@ -725,11 +725,12 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
   canvas.addEventListener('pointerdown', event => {
     if (event.pointerType === 'touch' && editing() && !busy && !['off','object'].includes(mode.value)) {
       componentTouches.add(event.pointerId);
-      controls.enabled = false;
+      // Two-finger gestures belong to OrbitControls, not component editing.
+      controls.enabled = componentTouches.size >= 2;
     }
     if (!event.isPrimary) {
       pendingTap = undefined;
-      if (interaction || componentTouches.size) event.stopImmediatePropagation();
+      if (interaction || componentTouches.size < 2) event.stopImmediatePropagation();
       return;
     }
     if (!editing() || busy || ['off','knife'].includes(mode.value) || event.button !== 0) return;
@@ -749,22 +750,21 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
     if (additive) event.stopImmediatePropagation();
   }, true);
   canvas.addEventListener('pointermove', event => {
-    if ((interaction || componentTouches.size) && !event.isPrimary) event.stopImmediatePropagation();
+    if (interaction && !event.isPrimary) event.stopImmediatePropagation();
   }, true);
   canvas.addEventListener('pointerup', event => {
     if (!event.isPrimary) {
       pendingTap = undefined;
       componentTouches.delete(event.pointerId);
-      controls.enabled = componentTouches.size === 0 && !interaction;
-      if (interaction || componentTouches.size) event.stopImmediatePropagation();
+      controls.enabled = !interaction && componentTouches.size !== 1;
+      if (interaction) event.stopImmediatePropagation();
       return;
     }
     const start = pendingTap;
     pendingTap = undefined;
     if (event.pointerType === 'touch') componentTouches.delete(event.pointerId);
     if (componentTouches.size) {
-      controls.enabled = false;
-      event.stopImmediatePropagation();
+      controls.enabled = componentTouches.size >= 2;
       return;
     }
     if (interaction) return;
@@ -847,7 +847,12 @@ export function mountModelingTools({scene, camera, renderer, controls, bridge, g
       }
     }
     controls.enabled = true;
-    if (selected) resetSelection();
+    if (selected) {
+      // Keep the selected component highlighted after a finger drag.
+      // Re-pick on next tap; never clear merely because the gizmo was released.
+      drawSelection();
+      syncGizmo();
+    }
   }
   gizmo.addEventListener('mouseUp', () => finishTransform(false));
   canvas.addEventListener('pointercancel', event => {
