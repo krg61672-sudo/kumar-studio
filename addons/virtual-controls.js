@@ -625,6 +625,35 @@ export function mountVirtualControls({canvas,camera,controls,bridge,modeling,has
       if(key==='right') status.textContent='Editing joystick active';
     });
     pad.addEventListener('pointermove',moveStick);
+    // iPad Safari fallback: touchmove may continue even when Pointer Events
+    // or capture stop arriving for a finger on a floating joystick.
+    let touchId=null;
+    pad.addEventListener('touchstart',event=>{
+      const touch=event.changedTouches[0];
+      if(!touch) return;
+      if(event.cancelable)event.preventDefault();
+      touchId=touch.identifier;
+      if(stick.pointer===null){
+        stick.pointer=-1000-touchId;
+        stick.origin=[touch.clientX,touch.clientY];
+        stick.blocked=false;stick.x=stick.y=stick.fx=stick.fy=0;
+        stick.thumb.style.transform='';
+      }
+    },{passive:false});
+    window.addEventListener('touchmove',event=>{
+      if(touchId===null || stick.pointer===null)return;
+      const touch=Array.from(event.touches).find(t=>t.identifier===touchId);
+      if(!touch)return;
+      if(event.cancelable)event.preventDefault();
+      moveStick({pointerId:stick.pointer,clientX:touch.clientX,clientY:touch.clientY,
+        cancelable:false,preventDefault(){}});
+    },{passive:false});
+    for(const type of ['touchend','touchcancel'])window.addEventListener(type,event=>{
+      if(touchId===null)return;
+      if(Array.from(event.changedTouches).some(t=>t.identifier===touchId)){
+        touchId=null;stopStick(key);
+      }
+    },{passive:false});
     window.addEventListener('pointermove',event=>{
       if(stick.pointer===event.pointerId && !pad.hasPointerCapture(event.pointerId))moveStick(event);
     },{passive:false});
